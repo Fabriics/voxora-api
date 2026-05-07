@@ -6,7 +6,7 @@ on:
 
 env:
   AZURE_RESOURCE_GROUP: voxora-prod-rg
-  ACR_NAME: voxoraacr
+  ACR_NAME: voxoraacrprod
   ACA_ENVIRONMENT: voxora-prod-env
   IMAGE_NAME: voxora-api
 
