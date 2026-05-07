@@ -597,6 +597,7 @@ async def _handle_reserve_slot(
         db_res = Reservation(
             tenant_id=tenant.id,
             service_id=service.id,
+            reservation_uid=str(_uuid_mod.uuid4()),
             start_iso_utc=start_dt_utc,
             end_iso_utc=end_dt_utc,
             session_id=session_id,
