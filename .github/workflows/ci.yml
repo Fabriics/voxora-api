@@ -99,6 +99,8 @@ jobs:
       TWILIO_ACCOUNT_SID: ACtest
       TWILIO_AUTH_TOKEN: test
       CAL_API_KEY_DEFAULT: cal_test_xxxx
+      VOXORA_APP_DB_PASSWORD: voxora_app_test
+      VOXORA_ADMIN_DB_PASSWORD: voxora_admin_test
 
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
