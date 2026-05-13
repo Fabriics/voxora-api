@@ -18,6 +18,7 @@ def _make_stub_settings(environment: str, **overrides):
         "meta_wa_app_secret": "x" * 16,
         "retell_webhook_secret": "x" * 16,
         "voxora_chat_secret": "x" * 16,
+        "voxora_admin_secret": "x" * 16,
         "anthropic_api_key": "sk-ant-test",
         "database_url": "postgresql+asyncpg://u:p@h/db",
         "redis_url": "redis://localhost:6379",

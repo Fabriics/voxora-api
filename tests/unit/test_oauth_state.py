@@ -36,7 +36,7 @@ class TestGenerateOauthState:
     async def test_returns_nonempty_nonce(self):
         """generate_oauth_state returns a non-empty URL-safe string."""
         mock_redis = _make_redis_mock(None)
-        with patch("app.services.oauth_state.aioredis.from_url", return_value=mock_redis):
+        with patch("redis.asyncio.from_url", return_value=mock_redis):
             from app.services.oauth_state import generate_oauth_state
             nonce = await generate_oauth_state("test-tenant-id", "google")
 
@@ -48,7 +48,7 @@ class TestGenerateOauthState:
         """Stored payload contains correct tenant_id and provider."""
         tenant_id = str(uuid.uuid4())
         mock_redis = _make_redis_mock(None)
-        with patch("app.services.oauth_state.aioredis.from_url", return_value=mock_redis):
+        with patch("redis.asyncio.from_url", return_value=mock_redis):
             from app.services.oauth_state import generate_oauth_state
             nonce = await generate_oauth_state(tenant_id, "google")
 
@@ -70,7 +70,7 @@ class TestGenerateOauthState:
         """UUID objects are accepted and serialised correctly."""
         tenant_uuid = uuid.uuid4()
         mock_redis = _make_redis_mock(None)
-        with patch("app.services.oauth_state.aioredis.from_url", return_value=mock_redis):
+        with patch("redis.asyncio.from_url", return_value=mock_redis):
             from app.services.oauth_state import generate_oauth_state
             await generate_oauth_state(tenant_uuid, "microsoft")
 
@@ -81,7 +81,7 @@ class TestGenerateOauthState:
     async def test_two_calls_produce_different_nonces(self):
         """Each call generates a distinct nonce."""
         mock_redis = _make_redis_mock(None)
-        with patch("app.services.oauth_state.aioredis.from_url", return_value=mock_redis):
+        with patch("redis.asyncio.from_url", return_value=mock_redis):
             from app.services.oauth_state import generate_oauth_state
             n1 = await generate_oauth_state("tid1", "google")
             n2 = await generate_oauth_state("tid2", "google")
@@ -99,7 +99,7 @@ class TestVerifyOauthState:
         payload = json.dumps({"tenant_id": str(tenant_id), "provider": "google"})
         mock_redis = _make_redis_mock(payload)
 
-        with patch("app.services.oauth_state.aioredis.from_url", return_value=mock_redis):
+        with patch("redis.asyncio.from_url", return_value=mock_redis):
             from app.services.oauth_state import verify_oauth_state
             returned_tid, returned_provider = await verify_oauth_state("some-nonce")
 
@@ -114,7 +114,7 @@ class TestVerifyOauthState:
         payload = json.dumps({"tenant_id": str(tenant_id), "provider": "microsoft"})
         mock_redis = _make_redis_mock(payload)
 
-        with patch("app.services.oauth_state.aioredis.from_url", return_value=mock_redis):
+        with patch("redis.asyncio.from_url", return_value=mock_redis):
             from app.services.oauth_state import verify_oauth_state
             tid, provider = await verify_oauth_state("ms-nonce")
 
@@ -126,7 +126,7 @@ class TestVerifyOauthState:
         """getdel returning None → HTTPException(400)."""
         mock_redis = _make_redis_mock(None)
 
-        with patch("app.services.oauth_state.aioredis.from_url", return_value=mock_redis):
+        with patch("redis.asyncio.from_url", return_value=mock_redis):
             from app.services.oauth_state import verify_oauth_state
             with pytest.raises(HTTPException) as exc_info:
                 await verify_oauth_state("expired-nonce")
@@ -141,7 +141,7 @@ class TestVerifyOauthState:
         payload = json.dumps({"tenant_id": str(tenant_id), "provider": "google"})
         mock_redis = _make_redis_mock(payload)
 
-        with patch("app.services.oauth_state.aioredis.from_url", return_value=mock_redis):
+        with patch("redis.asyncio.from_url", return_value=mock_redis):
             from app.services.oauth_state import verify_oauth_state
             await verify_oauth_state("nonce-xyz")
 
@@ -155,7 +155,7 @@ class TestVerifyOauthState:
         """Non-JSON payload raises HTTPException(400)."""
         mock_redis = _make_redis_mock("not-json{{{")
 
-        with patch("app.services.oauth_state.aioredis.from_url", return_value=mock_redis):
+        with patch("redis.asyncio.from_url", return_value=mock_redis):
             from app.services.oauth_state import verify_oauth_state
             with pytest.raises(HTTPException) as exc_info:
                 await verify_oauth_state("bad-nonce")
@@ -168,7 +168,7 @@ class TestVerifyOauthState:
         payload = json.dumps({"provider": "google"})  # missing tenant_id
         mock_redis = _make_redis_mock(payload)
 
-        with patch("app.services.oauth_state.aioredis.from_url", return_value=mock_redis):
+        with patch("redis.asyncio.from_url", return_value=mock_redis):
             from app.services.oauth_state import verify_oauth_state
             with pytest.raises(HTTPException) as exc_info:
                 await verify_oauth_state("bad-nonce")
@@ -181,7 +181,7 @@ class TestVerifyOauthState:
         payload = json.dumps({"tenant_id": "not-a-uuid", "provider": "google"})
         mock_redis = _make_redis_mock(payload)
 
-        with patch("app.services.oauth_state.aioredis.from_url", return_value=mock_redis):
+        with patch("redis.asyncio.from_url", return_value=mock_redis):
             from app.services.oauth_state import verify_oauth_state
             with pytest.raises(HTTPException) as exc_info:
                 await verify_oauth_state("bad-nonce")

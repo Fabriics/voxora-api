@@ -14,6 +14,8 @@ Tests verify:
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import types
 import uuid
@@ -21,6 +23,14 @@ from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+
+_TEST_WA_SECRET = "test-wa-app-secret-e2e"
+
+
+def _wa_signature(body: bytes) -> str:
+    """Compute X-Hub-Signature-256 for a given body using the test secret."""
+    digest = hmac.new(_TEST_WA_SECRET.encode(), body, hashlib.sha256).hexdigest()
+    return f"sha256={digest}"
 
 
 @pytest.fixture
@@ -129,10 +139,14 @@ async def test_webhook_enqueues_inbound_message(webhook_stubs):
 
     app = create_app()
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        body = json.dumps(_meta_payload(body="prenotare visita")).encode()
         r = await client.post(
             "/v1/whatsapp/webhook",
-            content=json.dumps(_meta_payload(body="prenotare visita")).encode(),
-            headers={"Content-Type": "application/json"},
+            content=body,
+            headers={
+                "Content-Type": "application/json",
+                "X-Hub-Signature-256": _wa_signature(body),
+            },
         )
 
     assert r.status_code == 200, r.text
@@ -173,10 +187,14 @@ async def test_webhook_returns_503_when_queue_unavailable(monkeypatch, webhook_s
 
     app = create_app()
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        body = json.dumps(_meta_payload(message_id="wamid_test_2")).encode()
         r = await client.post(
             "/v1/whatsapp/webhook",
-            content=json.dumps(_meta_payload(message_id="wamid_test_2")).encode(),
-            headers={"Content-Type": "application/json"},
+            content=body,
+            headers={
+                "Content-Type": "application/json",
+                "X-Hub-Signature-256": _wa_signature(body),
+            },
         )
 
     assert r.status_code == 503

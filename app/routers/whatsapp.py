@@ -45,8 +45,9 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.db import get_session
-from app.models.tenant import Booking, Reservation, Service
+from app.models.tenant import Booking, Reservation, Service, WhatsAppMessage
 from app.services import meta_whatsapp as wa_service
+from app.services.sofia_schedule import is_sofia_active_now
 from app.services.tenant import TenantNotFoundError, TenantWithServices, get_tenant
 
 import pytz as _pytz
@@ -65,6 +66,110 @@ ANTHROPIC_API_URL = "https://api.anthropic.com/v1/messages"
 
 # Max msg/ora per numero — anti-spam
 RATE_LIMIT_PER_HOUR = 60
+
+# Auto-reply per modalità owned_by_voxora quando Sofia è OFF
+DEFAULT_OFF_MESSAGE = (
+    "Buongiorno! La nostra assistente automatica è momentaneamente non disponibile. "
+    "Le risponderemo appena possibile."
+)
+
+# Cache in-process per lookup phone_number_id → TenantWithServices (TTL 60s)
+_wa_phone_cache: dict[str, tuple[float, TenantWithServices | None]] = {}
+_WA_PHONE_CACHE_TTL = 60.0
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  WHATSAPP MESSAGE LOGGER
+# ══════════════════════════════════════════════════════════════════════════════
+
+async def _log_wa_message(
+    *,
+    tenant_id: uuid.UUID,
+    direction: str,           # 'inbound' | 'outbound'
+    from_number: str,
+    to_number: str,
+    body: str,
+    sent_by: str,             # 'patient' | 'sofia' | 'human'
+    meta_message_id: str | None = None,
+) -> None:
+    """
+    Persist a WhatsApp message to the whatsapp_messages log table.
+
+    Fire-and-forget: errors are logged but never propagate to the caller.
+    Duplicate wamid (meta_message_id) is silently ignored via ON CONFLICT DO NOTHING.
+    """
+    try:
+        from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+        async with get_session(tenant_id=tenant_id) as session:
+            stmt = pg_insert(WhatsAppMessage).values(
+                tenant_id=tenant_id,
+                direction=direction,
+                from_number=from_number,
+                to_number=to_number,
+                body=body,
+                sent_by=sent_by,
+                meta_message_id=meta_message_id,
+            )
+            # Dedup: if wamid already logged, skip silently
+            if meta_message_id:
+                stmt = stmt.on_conflict_do_nothing(
+                    index_elements=["meta_message_id"]
+                )
+            await session.execute(stmt)
+            await session.commit()
+    except Exception as exc:
+        logger.error("wa_log_failed", direction=direction, error=repr(exc))
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  TENANT LOOKUP BY META PHONE NUMBER ID
+# ══════════════════════════════════════════════════════════════════════════════
+
+async def _lookup_tenant_by_wa_phone_id(phone_number_id: str) -> TenantWithServices | None:
+    """
+    Resolve tenant from Meta phone_number_id with 60-second in-process cache.
+
+    Checks clients.meta_phone_number_id = phone_number_id AND whatsapp_enabled = true.
+    Returns None if no matching active tenant found.
+    """
+    import time as _time_mod
+    from app.models.tenant import Client as _Client
+
+    cached_ts, cached_val = _wa_phone_cache.get(phone_number_id, (0.0, None))
+    if _time_mod.monotonic() - cached_ts < _WA_PHONE_CACHE_TTL:
+        return cached_val
+
+    try:
+        async with get_session() as session:
+            stmt = (
+                select(_Client)
+                .where(_Client.meta_phone_number_id == phone_number_id)
+                .where(_Client.whatsapp_enabled.is_(True))
+                .where(_Client.is_active.is_(True))
+            )
+            result = await session.execute(stmt)
+            client = result.scalar_one_or_none()
+
+        if client is None:
+            _wa_phone_cache[phone_number_id] = (_time_mod.monotonic(), None)
+            return None
+
+        tenant = await get_tenant(to_number=client.to_number)
+        _wa_phone_cache[phone_number_id] = (_time_mod.monotonic(), tenant)
+        return tenant
+
+    except Exception as exc:
+        logger.error("wa_phone_lookup_failed", phone_number_id=phone_number_id, error=repr(exc))
+        return None
+
+
+def _invalidate_wa_phone_cache(phone_number_id: str | None = None) -> None:
+    """Invalidate the phone_number_id → tenant cache. Called after connect/disconnect."""
+    if phone_number_id:
+        _wa_phone_cache.pop(phone_number_id, None)
+    else:
+        _wa_phone_cache.clear()
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -150,30 +255,60 @@ async def whatsapp_incoming(request: Request) -> JSONResponse:
                     await _reset_session(from_number, phone_number_id)
                     continue
 
-                # Fix C2: risolvi il tenant PRIMA di intercettare le risposte
-                # automatiche, così le query Booking sono filtrate per tenant_id
-                # (multi-tenant isolation).
-                tenant_slug = await wa_service.get_tenant_wa_by_phone_number_id(phone_number_id)
-                if not tenant_slug:
-                    logger.warning("meta_wa_tenant_not_found", phone_number_id=phone_number_id)
+                # Risolvi tenant da phone_number_id Meta (con cache 60s).
+                # Controlla whatsapp_enabled=True: tenant senza WhatsApp attivo
+                # vengono ignorati senza log di errore.
+                tenant = await _lookup_tenant_by_wa_phone_id(phone_number_id)
+                if not tenant:
+                    logger.warning(
+                        "meta_wa_tenant_not_found",
+                        phone_number_id=phone_number_id,
+                    )
                     continue
 
-                try:
-                    from app.models.tenant import Client
-                    from sqlalchemy import select as _sel
-                    async with get_session() as _db:
-                        _cl = (await _db.execute(
-                            _sel(Client).where(Client.slug == tenant_slug)
-                        )).scalar_one_or_none()
-                    if not _cl:
-                        continue
-                    tenant = await get_tenant(to_number=_cl.to_number)
-                except Exception as exc:
-                    logger.error("meta_wa_tenant_resolve_failed", error=repr(exc))
-                    continue
+                tenant_slug = tenant.slug
 
-                wa_enabled = getattr(tenant, "sofia_whatsapp_enabled", False)
-                if not wa_enabled:
+                # Log inbound message (fire-and-forget — non blocca la risposta)
+                await _log_wa_message(
+                    tenant_id=tenant.id,
+                    direction="inbound",
+                    from_number=from_number,
+                    to_number=display_number,
+                    body=body_text,
+                    sent_by="patient",
+                    meta_message_id=msg_id or None,
+                )
+
+                # Sofia active check — branching per modalità
+                is_active, reason = is_sofia_active_now(tenant, channel="whatsapp")
+                if not is_active:
+                    if tenant.whatsapp_owned_by == "voxora":
+                        # Numero Voxora-owned: il cliente non ha l'app, manda auto-reply.
+                        off_msg = tenant.sofia_whatsapp_off_message or DEFAULT_OFF_MESSAGE
+                        try:
+                            await _send_whatsapp(
+                                to=from_number,
+                                from_number=display_number,
+                                text=off_msg,
+                                tenant_slug=tenant_slug,
+                                tenant_id=tenant.id,
+                                sent_by="sofia",
+                            )
+                        except Exception as exc:
+                            logger.error("wa_off_reply_failed", error=repr(exc))
+                        logger.info(
+                            "whatsapp_sofia_off_auto_reply",
+                            tenant_id=str(tenant.id),
+                            reason=reason,
+                        )
+                    else:
+                        # Coexistence (BYO): il cliente vede il messaggio nella sua app.
+                        # Niente auto-reply, niente Sofia.
+                        logger.info(
+                            "whatsapp_sofia_off_coexistence",
+                            tenant_id=str(tenant.id),
+                            reason=reason,
+                        )
                     continue
 
                 # ── INTERCETTA RISPOSTE AUTOMATICHE (reminder / feedback) ────
@@ -427,7 +562,14 @@ async def _process_and_reply(
         )
 
         # 9. Invia risposta WhatsApp
-        await _send_whatsapp(to=from_number, from_number=to_number, text=wa_text, wa_creds=wa_creds)
+        await _send_whatsapp(
+            to=from_number,
+            from_number=to_number,
+            text=wa_text,
+            wa_creds=wa_creds,
+            tenant_id=tenant.id,
+            sent_by="sofia",
+        )
 
     except Exception as exc:
         logger.error(
@@ -794,9 +936,11 @@ async def _send_whatsapp(
     text: str,
     wa_creds: dict | None = None,
     tenant_slug: str = "",
+    tenant_id: uuid.UUID | None = None,
+    sent_by: str = "sofia",
 ) -> None:
     """
-    Invia messaggio WhatsApp via Meta Cloud API.
+    Invia messaggio WhatsApp via Meta Cloud API e lo persiste nel log conversazioni.
     """
     result = await wa_service.send_whatsapp(
         to=to,
@@ -807,6 +951,16 @@ async def _send_whatsapp(
     )
     if not result.success:
         logger.error("meta_wa_send_failed", error=result.error)
+
+    if tenant_id is not None:
+        await _log_wa_message(
+            tenant_id=tenant_id,
+            direction="outbound",
+            from_number=from_number,
+            to_number=to,
+            body=text,
+            sent_by=sent_by,
+        )
 
 
 def _verify_meta_signature(body: bytes, signature_header: str) -> None:

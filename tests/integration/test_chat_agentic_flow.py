@@ -135,6 +135,7 @@ async def test_chat_agentic_simple_booking_flow(chat_e2e_stubs):
                 "patient_phone": "+393381234567",
                 "history": [],
             },
+            headers={"X-Voxora-Chat-Secret": "test-chat-secret-e2e"},
         )
 
     assert r.status_code == 200, r.text
@@ -177,6 +178,7 @@ async def test_chat_agentic_empty_response_falls_back(monkeypatch, chat_e2e_stub
                 "message": "ciao",
                 "history": [],
             },
+            headers={"X-Voxora-Chat-Secret": "test-chat-secret-e2e"},
         )
 
     assert r.status_code == 200, r.text

@@ -135,6 +135,7 @@ async def test_from_phone_propagated_when_provided(chat_stubs):
                 "patient_phone": "+393389999999",
                 "history": [],
             },
+            headers={"X-Voxora-Chat-Secret": "test-chat-secret-e2e"},
         )
 
     assert r.status_code == 200, r.text
@@ -161,6 +162,7 @@ async def test_from_phone_none_when_not_provided(chat_stubs):
                 # patient_phone omitted entirely
                 "history": [],
             },
+            headers={"X-Voxora-Chat-Secret": "test-chat-secret-e2e"},
         )
 
     assert r.status_code == 200, r.text

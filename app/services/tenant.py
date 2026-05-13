@@ -14,6 +14,7 @@ from __future__ import annotations
 import time
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from sqlalchemy import select
 
@@ -65,6 +66,15 @@ class TenantWithServices:
     sofia_whatsapp_start: str | None = None
     sofia_whatsapp_end: str | None = None
     sofia_whatsapp_days: str | None = None
+    # WhatsApp multi-mode (migration 016)
+    whatsapp_enabled: bool = False
+    whatsapp_mode: str | None = None
+    whatsapp_owned_by: str | None = None
+    whatsapp_display_name: str | None = None
+    sofia_whatsapp_active: bool = True
+    sofia_whatsapp_active_hours: dict | None = None
+    sofia_whatsapp_off_message: str | None = None
+    sofia_whatsapp_snooze_until: datetime | None = None
     services: list[Service] = field(default_factory=list)
     _cached_at: float = field(default_factory=time.monotonic, repr=False)
 
@@ -162,6 +172,14 @@ async def _load_from_db(to_number: str) -> TenantWithServices:
         sofia_whatsapp_start=getattr(client, "sofia_whatsapp_start", None),
         sofia_whatsapp_end=getattr(client, "sofia_whatsapp_end", None),
         sofia_whatsapp_days=getattr(client, "sofia_whatsapp_days", None),
+        whatsapp_enabled=getattr(client, "whatsapp_enabled", False),
+        whatsapp_mode=getattr(client, "whatsapp_mode", None),
+        whatsapp_owned_by=getattr(client, "whatsapp_owned_by", None),
+        whatsapp_display_name=getattr(client, "whatsapp_display_name", None),
+        sofia_whatsapp_active=getattr(client, "sofia_whatsapp_active", True),
+        sofia_whatsapp_active_hours=getattr(client, "sofia_whatsapp_active_hours", None),
+        sofia_whatsapp_off_message=getattr(client, "sofia_whatsapp_off_message", None),
+        sofia_whatsapp_snooze_until=getattr(client, "sofia_whatsapp_snooze_until", None),
         services=services,
     )
 

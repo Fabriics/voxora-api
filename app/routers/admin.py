@@ -17,8 +17,10 @@ from datetime import datetime, timezone
 import hmac as _hmac
 import json
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, Header, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import delete, func, select, update
 
 from app.core.config import settings
@@ -103,10 +105,24 @@ async def erase_patient_data(
     waitlist_deleted = 0
 
     def _hash(value: str) -> str:
-        """One-way irreversible anonymisation. Prefixed for auditability."""
+        """
+        One-way irreversible anonymisation — HMAC-SHA256 with server secret.
+
+        Uses voxora_admin_secret as the HMAC key so the Italian phone number
+        space (~10^10 values, ~34 bits) cannot be enumerated without knowing
+        the server secret. Output is 16 hex chars (64 bits) — collision-safe
+        for the expected dataset size. Prefixed "erased_" for auditability.
+
+        Idempotent: already-anonymised values are left unchanged.
+        """
         if not value or value.startswith("erased_"):
             return value
-        digest = hashlib.sha256(value.encode()).hexdigest()[:12]
+        _key = (getattr(settings, "voxora_admin_secret", "") or "").encode()
+        if not _key:
+            # Fallback only if secret is misconfigured: still better than bare SHA-256
+            # because it uses meta_wa_app_secret as secondary key.
+            _key = (getattr(settings, "meta_wa_app_secret", "") or "voxora-erasure").encode()
+        digest = _hmac.new(_key, value.encode(), hashlib.sha256).hexdigest()[:16]
         return f"erased_{digest}"
 
     logger.info(
@@ -595,17 +611,17 @@ async def get_dashboard(
 class PendingClientRequest(BaseModel):
     """Submitted by the public client form."""
     # Contact info
-    referente_nome: str
-    referente_telefono: str
-    referente_email: str = ""
+    referente_nome: str = Field(..., max_length=200)
+    referente_telefono: str = Field(..., max_length=30)
+    referente_email: str = Field("", max_length=254)
     # Studio info
-    studio_nome: str
-    studio_telefono: str          # will become to_number
-    studio_tipo: str = "generico"
-    studio_orari: str = ""
-    studio_indirizzo: str = ""
+    studio_nome: str = Field(..., max_length=200)
+    studio_telefono: str = Field(..., max_length=30)   # will become to_number
+    studio_tipo: str = Field("generico", max_length=50)
+    studio_orari: str = Field("", max_length=500)
+    studio_indirizzo: str = Field("", max_length=300)
     # Sofia instructions
-    note_sofia: str = ""
+    note_sofia: str = Field("", max_length=2000)
     # Privacy consent
     privacy_consent: bool = False
 
@@ -725,24 +741,54 @@ async def public_onboarding_request(
 
 # ── INTAKE (client submission) ────────────────────────────────────────────────
 
+# ── Channel input models ──────────────────────────────────────────────────────
+
+class VoiceChannelInput(BaseModel):
+    """Voice channel configuration from the intake wizard."""
+    enabled: bool = False
+
+
+class WhatsAppChannelInput(BaseModel):
+    """WhatsApp channel configuration from the intake wizard."""
+    enabled: bool = False
+    mode: Literal["byo", "owned"] | None = None
+
+    @model_validator(mode="after")
+    def _mode_required_when_enabled(self) -> "WhatsAppChannelInput":
+        if self.enabled and self.mode not in ("byo", "owned"):
+            raise ValueError("WhatsApp mode must be 'byo' or 'owned' when WhatsApp is enabled")
+        return self
+
+
+class ChannelsInput(BaseModel):
+    """
+    Channel selection submitted from the intake wizard.
+    At least one channel must be enabled; validated downstream.
+    """
+    voice: VoiceChannelInput = Field(default_factory=VoiceChannelInput)
+    whatsapp: WhatsAppChannelInput = Field(default_factory=WhatsAppChannelInput)
+
+
 class IntakeRequest(BaseModel):
-    business_name: str
-    business_type: str = "generico"
-    contact_name: str
-    contact_phone: str          # owner phone E.164
-    voxora_phone: str           # number patients will call
-    opening_hours: str = ""
-    agent_instructions: str = ""
-    notes: str = ""
+    business_name: str = Field(..., max_length=200)
+    business_type: str = Field("generico", max_length=50)
+    contact_name: str = Field(..., max_length=200)
+    contact_phone: str = Field(..., max_length=30)    # owner phone E.164
+    voxora_phone: str = Field(..., max_length=30)     # number patients will call
+    opening_hours: str = Field("", max_length=500)
+    agent_instructions: str = Field("", max_length=5000)
+    notes: str = Field("", max_length=2000)
     # Feature configurabili dal cliente nel wizard
     context_rules: dict | None = None       # note_operative, vincoli_servizio, faq
     feature_feedback: bool = False
-    google_review_url: str = ""             # URL recensione (Google, Trustpilot, sito)
+    google_review_url: str = Field("", max_length=500)   # URL recensione
     feature_patient_recognition: bool = True
     feature_waitlist: bool = True
     feature_reminders: bool = True
     # Calendar integration — provider chosen at intake
-    calendar_provider: str = "none"         # "google" | "microsoft" | "none"
+    calendar_provider: Literal["none", "google", "microsoft"] = "none"
+    # Channel selection — typed model enforces valid values at the boundary
+    channels: ChannelsInput | None = None
 
 class IntakeResponse(BaseModel):
     ok: bool
@@ -924,14 +970,88 @@ async def approve_intake_create_tenant(
         except Exception as exc:
             logger.warning("intake_calendar_integration_failed", error=str(exc))
 
-    # 7) marca intake come approvato
+    # 7) gestisci canali WhatsApp da intake
+    # Re-validate channels through Pydantic at approval time — even if the stored
+    # JSON was validated at submit time, this ensures integrity regardless of how
+    # the intake reached the DB (e.g., manual insert, migration, future import).
+    _raw_channels = data.get("channels") or {}
+    try:
+        channels_obj = ChannelsInput(**_raw_channels) if _raw_channels else ChannelsInput()
+    except Exception:
+        channels_obj = ChannelsInput()  # malformed stored data → treat as no channels
+
+    wa_enabled = channels_obj.whatsapp.enabled
+    wa_mode = channels_obj.whatsapp.mode  # Literal["byo", "owned"] | None — already validated
+
+    tasks_created: list[str] = []
+    if wa_enabled and wa_mode in ("byo", "owned"):
+        # Mappa selezione wizard → colonne backend
+        db_wa_mode = "coexistence" if wa_mode == "byo" else "owned_by_voxora"
+        db_wa_owned_by = "client" if wa_mode == "byo" else "voxora"
+
+        try:
+            from app.models.tenant import AdminTask, Client as _Client
+            async with db_session() as session:
+                tid = _uuid.UUID(tenant_id)
+                client_obj = (await session.execute(
+                    select(_Client).where(_Client.id == tid)
+                )).scalar_one_or_none()
+                if client_obj:
+                    # Salva la modalità WhatsApp scelta; whatsapp_enabled resta False
+                    # finché il phone_number_id non viene registrato via POST /connect
+                    client_obj.whatsapp_mode = db_wa_mode
+                    client_obj.whatsapp_owned_by = db_wa_owned_by
+                    session.add(client_obj)
+
+                # Crea task operativo per il team admin
+                if wa_mode == "byo":
+                    task = AdminTask(
+                        tenant_id=tid,
+                        task_type="wa_send_signup",
+                        title=f"Invia link Embedded Signup — {data.get('business_name','')}",
+                        description=(
+                            f"Il cliente ha scelto WhatsApp BYO (numero esistente).\n"
+                            f"Contatto: {data.get('contact_name','')} "
+                            f"({data.get('contact_phone','')}).\n"
+                            f"Inviare il link Meta Embedded Signup e guidare il cliente "
+                            f"nel collegamento del numero WhatsApp Business."
+                        ),
+                    )
+                else:  # owned
+                    task = AdminTask(
+                        tenant_id=tid,
+                        task_type="wa_acquire_number",
+                        title=f"Acquisto numero WA dedicato — {data.get('business_name','')}",
+                        description=(
+                            f"Il cliente ha scelto WhatsApp Voxora-owned (numero dedicato).\n"
+                            f"Contatto: {data.get('contact_name','')} "
+                            f"({data.get('contact_phone','')}).\n"
+                            f"1. Acquistare numero italiano su MessageNet.\n"
+                            f"2. Registrare il numero su Meta Cloud API (WABA).\n"
+                            f"3. Salvare phone_number_id via POST /whatsapp/connect."
+                        ),
+                    )
+                session.add(task)
+                tasks_created.append(task.task_type)
+
+            logger.info(
+                "intake_whatsapp_channel_configured",
+                intake_id=intake_id,
+                tenant_id=tenant_id,
+                wa_mode=db_wa_mode,
+                task_type=tasks_created,
+            )
+        except Exception as exc:
+            logger.warning("intake_whatsapp_channel_failed", error=str(exc))
+
+    # 8) marca intake come approvato
     async with db_session() as session:
         await session.execute(
             text("UPDATE admin_intakes SET status='approved' WHERE id=:id"),
             {"id": intake_id}
         )
 
-    # 8) invalida cache tenant
+    # 9) invalida cache tenant
     invalidate_tenant_cache(onboarding_payload.to_number)
 
     logger.info("intake_approved", intake_id=intake_id, tenant_id=tenant_id, slug=slug)
@@ -941,6 +1061,121 @@ async def approve_intake_create_tenant(
         "slug": slug,
         "calendar_provider": calendar_provider,
         "applied_extras": list(extra_updates.keys()),
+        "wa_tasks_created": tasks_created,
+    }
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  ADMIN TASKS
+# ══════════════════════════════════════════════════════════════════════════════
+
+@router.get("/tasks", summary="List admin operational tasks")
+async def list_admin_tasks(
+    status: str | None = None,
+    tenant_id: str | None = None,
+    limit: int = 100,
+    _auth: None = Depends(_require_admin),
+) -> dict:
+    """
+    Returns admin tasks ordered by creation time (newest first).
+    Optional filters: status, tenant_id.
+    """
+    import uuid as _uuid_mod
+    from app.models.tenant import AdminTask
+    from sqlalchemy import select as _sel
+
+    stmt = _sel(AdminTask).order_by(AdminTask.created_at.desc()).limit(limit)
+    if status:
+        stmt = stmt.where(AdminTask.status == status)
+    if tenant_id:
+        try:
+            tid = _uuid_mod.UUID(tenant_id)
+            stmt = stmt.where(AdminTask.tenant_id == tid)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Invalid tenant_id format")
+
+    async with get_session() as session:
+        tasks = (await session.execute(stmt)).scalars().all()
+
+    return {
+        "ok": True,
+        "tasks": [
+            {
+                "id": str(t.id),
+                "tenant_id": str(t.tenant_id),
+                "task_type": t.task_type,
+                "status": t.status,
+                "title": t.title,
+                "description": t.description,
+                "assigned_to": t.assigned_to,
+                "created_at": t.created_at.isoformat(),
+                "completed_at": t.completed_at.isoformat() if t.completed_at else None,
+            }
+            for t in tasks
+        ],
+        "total": len(tasks),
+    }
+
+
+class _TaskUpdate(BaseModel):
+    status: str
+    assigned_to: str | None = None
+
+    @property
+    def valid_statuses(self):
+        return ("pending", "in_progress", "done", "cancelled")
+
+
+@router.patch("/tasks/{task_id}", summary="Update admin task status")
+async def update_admin_task(
+    task_id: str,
+    body: _TaskUpdate,
+    _auth: None = Depends(_require_admin),
+) -> dict:
+    """
+    Update task status (and optionally assigned_to).
+    Sets completed_at automatically when status=done|cancelled.
+    """
+    import uuid as _uuid_mod
+    from app.models.tenant import AdminTask
+    from sqlalchemy import select as _sel
+
+    valid = ("pending", "in_progress", "done", "cancelled")
+    if body.status not in valid:
+        raise HTTPException(
+            status_code=422,
+            detail=f"status must be one of: {', '.join(valid)}"
+        )
+
+    try:
+        tid = _uuid_mod.UUID(task_id)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Invalid task_id format")
+
+    async with get_session() as session:
+        task = (await session.execute(
+            _sel(AdminTask).where(AdminTask.id == tid)
+        )).scalar_one_or_none()
+
+        if not task:
+            raise HTTPException(status_code=404, detail="Task non trovato")
+
+        task.status = body.status
+        if body.assigned_to is not None:
+            task.assigned_to = body.assigned_to
+        if body.status in ("done", "cancelled") and task.completed_at is None:
+            task.completed_at = datetime.now(timezone.utc)
+        elif body.status in ("pending", "in_progress"):
+            task.completed_at = None  # reopen
+        session.add(task)
+        await session.commit()
+
+    logger.info("admin_task_updated", task_id=task_id, status=body.status)
+    return {
+        "ok": True,
+        "task_id": task_id,
+        "status": body.status,
+        "completed_at": task.completed_at.isoformat() if task.completed_at else None,
     }
 
 
@@ -2061,3 +2296,526 @@ async def get_tenant_checklist(
     checklist = {k: v for k, v in checklist.items() if v is not None}
 
     return {"ok": True, "checklist": checklist}
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  WHATSAPP MULTI-MODE — admin endpoints
+# ══════════════════════════════════════════════════════════════════════════════
+
+class _WhatsAppSofiaUpdate(BaseModel):
+    active: bool | None = None
+    active_hours: dict | None = None
+    off_message: str | None = None
+
+    @staticmethod
+    def _validate_active_hours(raw: dict) -> dict:
+        """Validate active_hours via WhatsAppActiveHours schema and return normalised dict."""
+        from app.schemas.whatsapp_schedule import WhatsAppActiveHours
+        from pydantic import ValidationError
+        try:
+            parsed = WhatsAppActiveHours.model_validate(raw)
+            return parsed.to_jsonb()
+        except ValidationError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail=f"active_hours validation failed: {exc.errors(include_url=False)}",
+            )
+
+
+class _WhatsAppSnoozeRequest(BaseModel):
+    duration_minutes: int              # 1–10080 (1 week max)
+
+
+class _WhatsAppConnectRequest(BaseModel):
+    mode: str                          # 'coexistence' | 'owned_by_voxora'
+    phone_number_id: str
+    display_name: str | None = None
+
+
+def _wa_current_status(client: object) -> dict:
+    """Compute current_status string from Client fields."""
+    from app.services.sofia_schedule import is_sofia_active_now
+    import types
+
+    # Build a minimal TenantWithServices-compatible object
+    stub = types.SimpleNamespace(
+        timezone=getattr(client, "timezone", "Europe/Rome"),
+        sofia_whatsapp_active=getattr(client, "sofia_whatsapp_active", True),
+        sofia_whatsapp_active_hours=getattr(client, "sofia_whatsapp_active_hours", None),
+        sofia_whatsapp_snooze_until=getattr(client, "sofia_whatsapp_snooze_until", None),
+        sofia_whatsapp_off_message=getattr(client, "sofia_whatsapp_off_message", None),
+    )
+    is_active, reason = is_sofia_active_now(stub, channel="whatsapp")
+
+    status_map = {
+        "manually_off": "off_manual",
+        "snoozed": "off_snooze",
+        "always_on": "active",
+        "in_schedule": "active",
+        "out_of_schedule": "off_schedule",
+    }
+    return {
+        "active": is_active,
+        "current_status": "active" if is_active else status_map.get(reason, "off_manual"),
+        "current_status_reason": reason,
+    }
+
+
+async def _load_client_for_wa(tenant_id: str):
+    """Load Client row by UUID, raise 404 if missing."""
+    import uuid as _uuid_mod
+    from app.models.tenant import Client
+
+    try:
+        tid = _uuid_mod.UUID(tenant_id)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Invalid tenant_id format")
+
+    async with get_session() as session:
+        stmt = select(Client).where(Client.id == tid)
+        result = await session.execute(stmt)
+        client = result.scalar_one_or_none()
+
+    if client is None:
+        raise HTTPException(status_code=404, detail="Tenant not found")
+    return client
+
+
+# ── GET status ────────────────────────────────────────────────────────────────
+
+@router.get(
+    "/tenants/{tenant_id}/whatsapp/status",
+    summary="WhatsApp configuration and Sofia live status for tenant",
+)
+async def whatsapp_status(
+    tenant_id: str,
+    _auth: None = Depends(_require_admin),
+) -> dict:
+    client = await _load_client_for_wa(tenant_id)
+    snooze: datetime | None = getattr(client, "sofia_whatsapp_snooze_until", None)
+
+    computed = _wa_current_status(client)
+    return {
+        "ok": True,
+        "enabled": getattr(client, "whatsapp_enabled", False),
+        "mode": getattr(client, "whatsapp_mode", None),
+        "owned_by": getattr(client, "whatsapp_owned_by", None),
+        "phone_number_id": getattr(client, "meta_phone_number_id", None),
+        "display_name": getattr(client, "whatsapp_display_name", None),
+        "sofia_active": getattr(client, "sofia_whatsapp_active", True),
+        "sofia_active_hours": getattr(client, "sofia_whatsapp_active_hours", None),
+        "sofia_off_message": getattr(client, "sofia_whatsapp_off_message", None),
+        "sofia_snoozed_until": snooze.isoformat() if snooze else None,
+        **computed,
+    }
+
+
+# ── PATCH sofia toggle ────────────────────────────────────────────────────────
+
+@router.patch(
+    "/tenants/{tenant_id}/whatsapp/sofia",
+    summary="Update Sofia WhatsApp toggle, schedule, and off-message",
+)
+async def whatsapp_sofia_update(
+    tenant_id: str,
+    req: _WhatsAppSofiaUpdate,
+    _auth: None = Depends(_require_admin),
+) -> dict:
+    import uuid as _uuid_mod
+    from app.models.tenant import Client
+    from app.services.tenant import invalidate_tenant_cache
+    from app.routers.whatsapp import _invalidate_wa_phone_cache
+
+    client = await _load_client_for_wa(tenant_id)
+
+    updates: dict = {}
+    if req.active is not None:
+        updates["sofia_whatsapp_active"] = req.active
+    if req.active_hours is not None or "active_hours" in (req.model_fields_set or set()):
+        validated_hours = (
+            _WhatsAppSofiaUpdate._validate_active_hours(req.active_hours)
+            if req.active_hours is not None
+            else None
+        )
+        updates["sofia_whatsapp_active_hours"] = validated_hours
+    if req.off_message is not None:
+        updates["sofia_whatsapp_off_message"] = req.off_message
+
+    if not updates:
+        raise HTTPException(status_code=422, detail="No fields to update")
+
+    async with get_session() as session:
+        await session.execute(
+            update(Client)
+            .where(Client.id == client.id)
+            .values(**updates)
+        )
+        await session.commit()
+
+    invalidate_tenant_cache(client.to_number)
+    phone_id = getattr(client, "meta_phone_number_id", None)
+    if phone_id:
+        _invalidate_wa_phone_cache(phone_id)
+
+    # Reload and return updated status
+    client = await _load_client_for_wa(tenant_id)
+    return {"ok": True, **_wa_current_status(client)}
+
+
+# ── POST snooze ───────────────────────────────────────────────────────────────
+
+@router.post(
+    "/tenants/{tenant_id}/whatsapp/snooze",
+    summary="Snooze Sofia for N minutes (max 1 week)",
+)
+async def whatsapp_snooze(
+    tenant_id: str,
+    req: _WhatsAppSnoozeRequest,
+    _auth: None = Depends(_require_admin),
+) -> dict:
+    from datetime import timedelta
+    from app.models.tenant import Client
+    from app.services.tenant import invalidate_tenant_cache
+    from app.routers.whatsapp import _invalidate_wa_phone_cache
+
+    if not (1 <= req.duration_minutes <= 10080):
+        raise HTTPException(status_code=422, detail="duration_minutes must be 1–10080")
+
+    client = await _load_client_for_wa(tenant_id)
+    snooze_until = datetime.now(timezone.utc) + timedelta(minutes=req.duration_minutes)
+
+    async with get_session() as session:
+        await session.execute(
+            update(Client)
+            .where(Client.id == client.id)
+            .values(sofia_whatsapp_snooze_until=snooze_until)
+        )
+        await session.commit()
+
+    invalidate_tenant_cache(client.to_number)
+    phone_id = getattr(client, "meta_phone_number_id", None)
+    if phone_id:
+        _invalidate_wa_phone_cache(phone_id)
+
+    return {
+        "ok": True,
+        "snoozed_until": snooze_until.isoformat(),
+        "current_status": "off_snooze",
+    }
+
+
+# ── DELETE snooze ─────────────────────────────────────────────────────────────
+
+@router.delete(
+    "/tenants/{tenant_id}/whatsapp/snooze",
+    summary="Cancel active snooze — Sofia resumes normal schedule",
+)
+async def whatsapp_snooze_cancel(
+    tenant_id: str,
+    _auth: None = Depends(_require_admin),
+) -> dict:
+    from app.models.tenant import Client
+    from app.services.tenant import invalidate_tenant_cache
+    from app.routers.whatsapp import _invalidate_wa_phone_cache
+
+    client = await _load_client_for_wa(tenant_id)
+
+    async with get_session() as session:
+        await session.execute(
+            update(Client)
+            .where(Client.id == client.id)
+            .values(sofia_whatsapp_snooze_until=None)
+        )
+        await session.commit()
+
+    invalidate_tenant_cache(client.to_number)
+    phone_id = getattr(client, "meta_phone_number_id", None)
+    if phone_id:
+        _invalidate_wa_phone_cache(phone_id)
+
+    client = await _load_client_for_wa(tenant_id)
+    return {"ok": True, **_wa_current_status(client)}
+
+
+# ── POST connect ──────────────────────────────────────────────────────────────
+
+@router.post(
+    "/tenants/{tenant_id}/whatsapp/connect",
+    summary="Register WhatsApp phone_number_id for tenant (called after Meta onboarding)",
+)
+async def whatsapp_connect(
+    tenant_id: str,
+    req: _WhatsAppConnectRequest,
+    _auth: None = Depends(_require_admin),
+) -> dict:
+    from app.models.tenant import Client
+    from app.services.tenant import invalidate_tenant_cache
+    from app.routers.whatsapp import _invalidate_wa_phone_cache
+
+    if req.mode not in ("coexistence", "owned_by_voxora"):
+        raise HTTPException(
+            status_code=422,
+            detail="mode must be 'coexistence' or 'owned_by_voxora'",
+        )
+
+    client = await _load_client_for_wa(tenant_id)
+
+    # Check uniqueness of phone_number_id across all other tenants
+    async with get_session() as session:
+        conflict_stmt = (
+            select(Client)
+            .where(Client.meta_phone_number_id == req.phone_number_id)
+            .where(Client.id != client.id)
+        )
+        conflict = (await session.execute(conflict_stmt)).scalar_one_or_none()
+
+    if conflict is not None:
+        raise HTTPException(
+            status_code=409,
+            detail=f"phone_number_id '{req.phone_number_id}' is already registered to another tenant",
+        )
+
+    owned_by = "client" if req.mode == "coexistence" else "voxora"
+
+    async with get_session() as session:
+        await session.execute(
+            update(Client)
+            .where(Client.id == client.id)
+            .values(
+                meta_phone_number_id=req.phone_number_id,
+                whatsapp_enabled=True,
+                whatsapp_mode=req.mode,
+                whatsapp_owned_by=owned_by,
+                whatsapp_display_name=req.display_name,
+            )
+        )
+        await session.commit()
+
+    invalidate_tenant_cache(client.to_number)
+    _invalidate_wa_phone_cache(req.phone_number_id)
+    old_phone_id = getattr(client, "meta_phone_number_id", None)
+    if old_phone_id and old_phone_id != req.phone_number_id:
+        _invalidate_wa_phone_cache(old_phone_id)
+
+    logger.info(
+        "whatsapp_connected",
+        tenant_id=tenant_id,
+        mode=req.mode,
+        phone_number_id=req.phone_number_id,
+    )
+    return {
+        "ok": True,
+        "enabled": True,
+        "mode": req.mode,
+        "owned_by": owned_by,
+        "phone_number_id": req.phone_number_id,
+        "display_name": req.display_name,
+    }
+
+
+# ── POST disconnect ───────────────────────────────────────────────────────────
+
+@router.post(
+    "/tenants/{tenant_id}/whatsapp/disconnect",
+    summary="Soft-disconnect WhatsApp (disables without removing phone_number_id)",
+)
+async def whatsapp_disconnect(
+    tenant_id: str,
+    _auth: None = Depends(_require_admin),
+) -> dict:
+    from app.models.tenant import Client
+    from app.services.tenant import invalidate_tenant_cache
+    from app.routers.whatsapp import _invalidate_wa_phone_cache
+
+    client = await _load_client_for_wa(tenant_id)
+
+    async with get_session() as session:
+        await session.execute(
+            update(Client)
+            .where(Client.id == client.id)
+            .values(whatsapp_enabled=False)
+        )
+        await session.commit()
+
+    invalidate_tenant_cache(client.to_number)
+    phone_id = getattr(client, "meta_phone_number_id", None)
+    if phone_id:
+        _invalidate_wa_phone_cache(phone_id)
+
+    logger.info("whatsapp_disconnected", tenant_id=tenant_id)
+    return {
+        "ok": True,
+        "enabled": False,
+        "phone_number_id": phone_id,
+        "message": "WhatsApp disabled. phone_number_id preserved for reconnection.",
+    }
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  WHATSAPP CONVERSATION HISTORY
+# ══════════════════════════════════════════════════════════════════════════════
+
+@router.get(
+    "/tenants/{tenant_id}/whatsapp/conversations",
+    summary="List WhatsApp conversations grouped by patient phone",
+)
+async def whatsapp_conversations(
+    tenant_id: str,
+    limit: int = 50,
+    cursor: str | None = None,       # opaque ISO timestamp cursor for pagination
+    patient_phone: str | None = None,
+    _auth: None = Depends(_require_admin),
+) -> dict:
+    """
+    Returns conversations grouped by patient phone number.
+    Each entry shows: patient_phone, message_count, last_message snippet,
+    last_updated timestamp.
+    Paginated via cursor (ISO timestamp of the oldest message in current page).
+    """
+    import uuid as _uuid_mod
+    from app.models.tenant import WhatsAppMessage
+    from sqlalchemy import func as _func
+
+    try:
+        tid = _uuid_mod.UUID(tenant_id)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Invalid tenant_id format")
+
+    async with get_session() as session:
+        # Base filter
+        base_q = select(WhatsAppMessage).where(WhatsAppMessage.tenant_id == tid)
+
+        if patient_phone:
+            base_q = base_q.where(
+                (WhatsAppMessage.from_number == patient_phone)
+                | (WhatsAppMessage.to_number == patient_phone)
+            )
+
+        if cursor:
+            try:
+                from datetime import datetime as _dt
+                cursor_dt = _dt.fromisoformat(cursor)
+                base_q = base_q.where(WhatsAppMessage.created_at < cursor_dt)
+            except ValueError:
+                raise HTTPException(status_code=422, detail="Invalid cursor format")
+
+        # Group by patient phone (from_number for inbound, to_number for outbound)
+        # Simplified: use from_number for inbound direction as the patient identifier
+        from sqlalchemy import case, literal_column
+
+        patient_phone_expr = case(
+            (WhatsAppMessage.direction == "inbound", WhatsAppMessage.from_number),
+            else_=WhatsAppMessage.to_number,
+        ).label("patient_phone")
+
+        grouped_stmt = (
+            select(
+                patient_phone_expr,
+                _func.count(WhatsAppMessage.id).label("message_count"),
+                _func.max(WhatsAppMessage.created_at).label("last_updated"),
+            )
+            .where(WhatsAppMessage.tenant_id == tid)
+            .group_by(patient_phone_expr)
+            .order_by(_func.max(WhatsAppMessage.created_at).desc())
+            .limit(limit)
+        )
+
+        if patient_phone:
+            grouped_stmt = grouped_stmt.where(
+                (WhatsAppMessage.from_number == patient_phone)
+                | (WhatsAppMessage.to_number == patient_phone)
+            )
+
+        result = await session.execute(grouped_stmt)
+        rows = result.all()
+
+        # For each conversation, fetch the last message body
+        conversations = []
+        for row in rows:
+            last_msg_stmt = (
+                select(WhatsAppMessage.body, WhatsAppMessage.direction, WhatsAppMessage.sent_by)
+                .where(WhatsAppMessage.tenant_id == tid)
+                .where(
+                    (WhatsAppMessage.from_number == row.patient_phone)
+                    | (WhatsAppMessage.to_number == row.patient_phone)
+                )
+                .order_by(WhatsAppMessage.created_at.desc())
+                .limit(1)
+            )
+            last_msg = (await session.execute(last_msg_stmt)).first()
+
+            conversations.append({
+                "patient_phone": row.patient_phone,
+                "message_count": row.message_count,
+                "last_updated": row.last_updated.isoformat() if row.last_updated else None,
+                "last_message": last_msg.body[:120] if last_msg else None,
+                "last_message_direction": last_msg.direction if last_msg else None,
+                "last_message_sent_by": last_msg.sent_by if last_msg else None,
+            })
+
+        next_cursor = None
+        if len(rows) == limit and rows:
+            next_cursor = rows[-1].last_updated.isoformat()
+
+    return {
+        "ok": True,
+        "conversations": conversations,
+        "next_cursor": next_cursor,
+        "total": len(conversations),
+    }
+
+
+@router.get(
+    "/tenants/{tenant_id}/whatsapp/conversations/{patient_phone}",
+    summary="Full message history with a specific patient",
+)
+async def whatsapp_conversation_detail(
+    tenant_id: str,
+    patient_phone: str,
+    limit: int = 100,
+    _auth: None = Depends(_require_admin),
+) -> dict:
+    """
+    Returns all messages exchanged with a specific patient phone number,
+    in chronological order (oldest first).
+    """
+    import uuid as _uuid_mod
+    from app.models.tenant import WhatsAppMessage
+
+    try:
+        tid = _uuid_mod.UUID(tenant_id)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Invalid tenant_id format")
+
+    async with get_session() as session:
+        stmt = (
+            select(WhatsAppMessage)
+            .where(WhatsAppMessage.tenant_id == tid)
+            .where(
+                (WhatsAppMessage.from_number == patient_phone)
+                | (WhatsAppMessage.to_number == patient_phone)
+            )
+            .order_by(WhatsAppMessage.created_at.asc())
+            .limit(limit)
+        )
+        result = await session.execute(stmt)
+        messages = result.scalars().all()
+
+    return {
+        "ok": True,
+        "patient_phone": patient_phone,
+        "messages": [
+            {
+                "id": str(msg.id),
+                "direction": msg.direction,
+                "from_number": msg.from_number,
+                "to_number": msg.to_number,
+                "body": msg.body,
+                "sent_by": msg.sent_by,
+                "meta_message_id": msg.meta_message_id,
+                "created_at": msg.created_at.isoformat(),
+            }
+            for msg in messages
+        ],
+        "total": len(messages),
+    }

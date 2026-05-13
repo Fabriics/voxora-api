@@ -68,9 +68,17 @@ class Client(TimestampMixin, Base):
     meta_phone_number_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
     meta_waba_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
 
-    # WhatsApp channel config
+    # WhatsApp channel config — legacy fields (pre-016)
     whatsapp_number: Mapped[str | None] = mapped_column(String(30), nullable=True)
     whatsapp_number_type: Mapped[str | None] = mapped_column(String(30), nullable=True)
+
+    # WhatsApp multi-mode (migration 016)
+    whatsapp_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
+    whatsapp_mode: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    whatsapp_owned_by: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    whatsapp_display_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
     # Business context
     business_type: Mapped[str] = mapped_column(String(100), default="generico", nullable=False)
@@ -96,11 +104,21 @@ class Client(TimestampMixin, Base):
     sofia_voice_end: Mapped[str | None] = mapped_column(String(5), nullable=True)
     sofia_voice_days: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
-    # Sofia schedule — WhatsApp channel
+    # Sofia schedule — WhatsApp channel (legacy semplice, pre-016)
     sofia_whatsapp_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     sofia_whatsapp_start: Mapped[str | None] = mapped_column(String(5), nullable=True)
     sofia_whatsapp_end: Mapped[str | None] = mapped_column(String(5), nullable=True)
     sofia_whatsapp_days: Mapped[str | None] = mapped_column(String(20), nullable=True)
+
+    # Sofia WhatsApp multi-mode toggle + schedule avanzato (migration 016)
+    sofia_whatsapp_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("true")
+    )
+    sofia_whatsapp_active_hours: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    sofia_whatsapp_off_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    sofia_whatsapp_snooze_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     # Relationships
     services: Mapped[list[Service]] = relationship(
@@ -247,3 +265,67 @@ class WaitlistEntry(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),
                                                   server_default=text("now()"), nullable=False)
 
+
+# ── WhatsApp conversation log (migration 017) ─────────────────────────────────
+
+class WhatsAppMessage(Base):
+    """
+    Persistent log of all WhatsApp messages (inbound + outbound) per tenant.
+    Used by the admin panel to display conversation history.
+
+    Distinct from outbound_messages (which is the scheduled delivery queue for
+    reminders and feedback messages).
+    """
+    __tablename__ = "whatsapp_messages"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("clients.id", ondelete="CASCADE"), nullable=False
+    )
+    direction: Mapped[str] = mapped_column(String(10), nullable=False)
+    from_number: Mapped[str] = mapped_column(String(30), nullable=False)
+    to_number: Mapped[str] = mapped_column(String(30), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    sent_by: Mapped[str] = mapped_column(String(20), nullable=False)
+    meta_message_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+
+# ── Admin operational tasks (migration 018) ───────────────────────────────────
+
+class AdminTask(Base):
+    """
+    Operational TODO items created by the system for the admin team.
+
+    Created automatically on intake approval when the client chose a
+    WhatsApp channel:
+      - wa_send_signup    → BYO: send Embedded Signup link to client
+      - wa_acquire_number → Owned: purchase MessageNet number + Meta registration
+
+    status lifecycle: pending → in_progress → done | cancelled
+    """
+    __tablename__ = "admin_tasks"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("clients.id", ondelete="CASCADE"), nullable=False
+    )
+    task_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, server_default="pending"
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    assigned_to: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
