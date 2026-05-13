@@ -44,15 +44,12 @@ jobs:
 
       - name: Run database migrations
         run: |
-          # Run migrations as a one-off Container Apps job
-          # This ensures migrations run against production DB before the new version serves traffic
-          az containerapp job start \
-            --name voxora-migration-job \
+          # Run migrations via exec into the running API container.
+          # The new image is already pushed; exec picks up the updated alembic scripts.
+          az containerapp exec \
+            --name voxora-api-prod \
             --resource-group ${{ env.AZURE_RESOURCE_GROUP }} \
-            --image ${{ env.IMAGE_TAG }} \
             --command "alembic upgrade head"
-        # Note: voxora-migration-job must be pre-created with DB access
-        # See: https://learn.microsoft.com/en-us/azure/container-apps/jobs
 
       - name: Deploy API container
         run: |

@@ -38,6 +38,8 @@ def override_settings():
     )
     os.environ["REDIS_URL"] = "redis://localhost:6379"
     os.environ["RETELL_WEBHOOK_SECRET"] = "test_secret_abc123"
+    os.environ["VOXORA_ADMIN_SECRET"] = "test-admin-secret-e2e"
+    os.environ["VOXORA_CHAT_SECRET"] = "test-chat-secret-e2e"
     from app.core.config import get_settings
 
     get_settings.cache_clear()
