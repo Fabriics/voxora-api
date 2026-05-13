@@ -10,6 +10,7 @@ The race-condition path is covered by tests/unit/test_reserve_slot_race.py
 (Fix C6); fail-closed webhook by tests/unit/test_webhook_security.py (C1);
 from_phone propagation by tests/unit/test_chat_from_phone_propagation.py (C5).
 """
+
 from __future__ import annotations
 
 import types
@@ -35,19 +36,23 @@ def chat_e2e_stubs(monkeypatch):
         state["claude_calls"] += 1
         if state["claude_calls"] == 1:
             return {
-                "content": [{
-                    "type": "tool_use",
-                    "id": "toolu_avail",
-                    "name": "get_availability",
-                    "input": {"start_date": "2026-06-15"},
-                }],
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": "toolu_avail",
+                        "name": "get_availability",
+                        "input": {"start_date": "2026-06-15"},
+                    }
+                ],
                 "stop_reason": "tool_use",
             }
         return {
-            "content": [{
-                "type": "text",
-                "text": "Le posso proporre questi orari.",
-            }],
+            "content": [
+                {
+                    "type": "text",
+                    "text": "Le posso proporre questi orari.",
+                }
+            ],
             "stop_reason": "end_turn",
         }
 
@@ -58,8 +63,7 @@ def chat_e2e_stubs(monkeypatch):
                 label="lunedi 15 giugno alle 09:00",
                 value="2026-06-15T09:00:00+02:00",
             )
-            return ("Slot disponibili: 1. lunedi 15 giugno alle 09:00",
-                    {"slot_options": [slot]})
+            return ("Slot disponibili: 1. lunedi 15 giugno alle 09:00", {"slot_options": [slot]})
         return ("ok", {})
 
     fake_tenant = types.SimpleNamespace(
@@ -97,7 +101,9 @@ def chat_e2e_stubs(monkeypatch):
         context_rules=None,
     )
     fake_client = types.SimpleNamespace(
-        id=fake_tenant.id, slug=fake_tenant.slug, to_number=fake_tenant.to_number,
+        id=fake_tenant.id,
+        slug=fake_tenant.slug,
+        to_number=fake_tenant.to_number,
         is_active=True,
     )
 
@@ -122,6 +128,7 @@ async def test_chat_agentic_simple_booking_flow(chat_e2e_stubs):
     slot_options. This validates the agentic loop wiring after Fix C5
     (from_phone propagation)."""
     from httpx import ASGITransport, AsyncClient
+
     from app.main import create_app
 
     app = create_app()
@@ -159,8 +166,9 @@ async def test_chat_agentic_simple_booking_flow(chat_e2e_stubs):
 async def test_chat_agentic_empty_response_falls_back(monkeypatch, chat_e2e_stubs):
     """If Claude exits without producing text and without tool_use, the
     endpoint must return a graceful Italian fallback (not crash)."""
-    import app.routers.chat as chat_module
     from httpx import ASGITransport, AsyncClient
+
+    import app.routers.chat as chat_module
     from app.main import create_app
 
     async def empty_claude(system, messages, tools):

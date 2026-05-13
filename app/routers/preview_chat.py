@@ -46,7 +46,7 @@ router = APIRouter(prefix="/v1/public", tags=["preview"])
 
 # ── In-memory rate limiting per IP (semplice anti-abuso) ─────────────────────
 _rate_limit_bucket: dict[str, list[float]] = {}
-_RATE_LIMIT_MAX = 20      # max 20 msg / IP
+_RATE_LIMIT_MAX = 20  # max 20 msg / IP
 _RATE_LIMIT_WINDOW = 300  # in 5 minuti
 
 
@@ -91,6 +91,7 @@ def _build_preview_tenant(p: TenantPreview) -> TenantWithServices:
     """
     # Slug fake dal business name
     import re
+
     slug = re.sub(r"[^a-z0-9]+", "-", p.business_name.lower()).strip("-")[:40] or "preview"
 
     return TenantWithServices(
@@ -114,7 +115,11 @@ def _build_preview_tenant(p: TenantPreview) -> TenantWithServices:
     )
 
 
-@router.post("/preview-chat", response_model=PreviewChatResponse, summary="Preview Sofia chat — no DB, no booking")
+@router.post(
+    "/preview-chat",
+    response_model=PreviewChatResponse,
+    summary="Preview Sofia chat — no DB, no booking",
+)
 async def preview_chat(req: PreviewChatRequest, request: Request) -> PreviewChatResponse:
     # Rate limiting per IP
     ip = request.client.host if request.client else "unknown"
@@ -125,8 +130,8 @@ async def preview_chat(req: PreviewChatRequest, request: Request) -> PreviewChat
     tenant = _build_preview_tenant(req.tenant_preview)
 
     # Importa lazy per evitare cicli
-    from app.services.sofia_persona import build_system_prompt
     from app.routers.chat import _call_claude
+    from app.services.sofia_persona import build_system_prompt
 
     # System prompt basato sulla config del wizard
     system_prompt = build_system_prompt(tenant, channel="chat", patient_history_block="")
@@ -156,7 +161,9 @@ async def preview_chat(req: PreviewChatRequest, request: Request) -> PreviewChat
         response = await _call_claude(system=system_prompt, messages=messages, tools=[])
     except Exception as exc:
         logger.error("preview_chat_failed", ip=ip, error=repr(exc))
-        raise HTTPException(status_code=503, detail="Servizio momentaneamente non disponibile. Riprova.")
+        raise HTTPException(
+            status_code=503, detail="Servizio momentaneamente non disponibile. Riprova."
+        )
 
     # Estrai testo dalla risposta
     reply = ""
@@ -167,8 +174,13 @@ async def preview_chat(req: PreviewChatRequest, request: Request) -> PreviewChat
     if not reply:
         reply = "Mi scusi, non sono riuscita a elaborare la risposta. Può ripetere?"
 
-    logger.info("preview_chat_ok", ip=ip, session=req.session_id,
-               business=req.tenant_preview.business_name, msg_len=len(req.message))
+    logger.info(
+        "preview_chat_ok",
+        ip=ip,
+        session=req.session_id,
+        business=req.tenant_preview.business_name,
+        msg_len=len(req.message),
+    )
 
     new_history = messages + [{"role": "assistant", "content": reply}]
     return PreviewChatResponse(message=reply, history=new_history)

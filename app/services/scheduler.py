@@ -10,10 +10,11 @@ Phase 1: pure DB scheduling
 Phase 2: Google Calendar sync (adds events to blocked_slots)
 Phase 3: Microsoft Calendar sync (adds events to blocked_slots)
 """
+
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 import pytz
@@ -25,12 +26,13 @@ from app.db import get_session
 logger = get_logger(__name__)
 
 # ── Constants ─────────────────────────────────────────────────────────────────
-MAX_DAYS_AHEAD = 60          # never look more than 60 days into the future
-MAX_SLOTS_PER_RESPONSE = 5   # Sofia reads at most 5 slots aloud
-RESERVATION_TTL_MIN = 15     # reservation expires after 15 minutes
+MAX_DAYS_AHEAD = 60  # never look more than 60 days into the future
+MAX_SLOTS_PER_RESPONSE = 5  # Sofia reads at most 5 slots aloud
+RESERVATION_TTL_MIN = 15  # reservation expires after 15 minutes
 
 
 # ── Main public API ───────────────────────────────────────────────────────────
+
 
 async def get_available_slots(
     tenant_id: uuid.UUID,
@@ -68,11 +70,11 @@ async def get_available_slots(
     if date_from < today:
         date_from = today
 
-    from app.models.scheduler import TenantSchedule, BlockedSlot
+    from app.models.scheduler import BlockedSlot, TenantSchedule
     from app.models.tenant import Booking
 
-    range_start_utc = datetime.combine(date_from, time.min).replace(tzinfo=timezone.utc)
-    range_end_utc   = datetime.combine(date_to,   time.max).replace(tzinfo=timezone.utc)
+    range_start_utc = datetime.combine(date_from, time.min).replace(tzinfo=UTC)
+    range_end_utc = datetime.combine(date_to, time.max).replace(tzinfo=UTC)
 
     async with get_session(tenant_id=tenant_id) as session:
         # Run all 3 queries in the same session (same transaction, optimal)
@@ -88,14 +90,16 @@ async def get_available_slots(
                     Booking.tenant_id == tenant_id,
                     Booking.status.in_(["confirmed", "reserved", "pending_approval"]),
                     Booking.start_iso_utc < range_end_utc,
-                    Booking.end_iso_utc   > range_start_utc,
+                    Booking.end_iso_utc > range_start_utc,
                 )
             )
         )
         # Consider active Reservations (temporary holds, 15 min TTL)
-        from datetime import datetime as _dt, timezone as _tz
-        now_utc = _dt.now(_tz.utc)
+        from datetime import datetime as _dt
+
+        now_utc = _dt.now(UTC)
         from app.models.tenant import Reservation as _Resv
+
         reservation_q = session.execute(
             select(_Resv.start_iso_utc, _Resv.end_iso_utc).where(
                 and_(
@@ -103,7 +107,7 @@ async def get_available_slots(
                     _Resv.status == "active",
                     _Resv.expires_at > now_utc,
                     _Resv.start_iso_utc < range_end_utc,
-                    _Resv.end_iso_utc   > range_start_utc,
+                    _Resv.end_iso_utc > range_start_utc,
                 )
             )
         )
@@ -112,28 +116,27 @@ async def get_available_slots(
                 and_(
                     BlockedSlot.tenant_id == tenant_id,
                     BlockedSlot.start_utc < range_end_utc,
-                    BlockedSlot.end_utc   > range_start_utc,
+                    BlockedSlot.end_utc > range_start_utc,
                 )
             )
         )
         # Await all three (SQLAlchemy async sessions are sequential within a session,
         # but we avoid redundant session open/close overhead)
         import asyncio as _asyncio
+
         sched_result, booking_result, block_result, reservation_result = await _asyncio.gather(
             sched_q, booking_q, block_q, reservation_q
         )
-        sched_rows   = sched_result.scalars().all()
+        sched_rows = sched_result.scalars().all()
         busy_bookings = list(booking_result.all()) + list(reservation_result.all())
-        busy_blocks   = block_result.all()
+        busy_blocks = block_result.all()
 
         if not sched_rows:
             logger.info("no_schedules_configured", tenant_id=str(tenant_id))
             return []
 
     # Merge all busy intervals
-    busy = [
-        (r.start_iso_utc, r.end_iso_utc) for r in busy_bookings
-    ] + [
+    busy = [(r.start_iso_utc, r.end_iso_utc) for r in busy_bookings] + [
         (r.start_utc, r.end_utc) for r in busy_blocks
     ]
 
@@ -152,7 +155,7 @@ async def get_available_slots(
 
         for win_start, win_end in day_windows:
             slot_start_local = tz.localize(datetime.combine(current_date, win_start))
-            win_end_local    = tz.localize(datetime.combine(current_date, win_end))
+            win_end_local = tz.localize(datetime.combine(current_date, win_end))
 
             # Don't return slots in the past
             now_local = datetime.now(tz)
@@ -167,7 +170,7 @@ async def get_available_slots(
 
                 # Convert to UTC for conflict check
                 slot_start_utc = slot_start_local.astimezone(pytz.utc)
-                slot_end_utc   = slot_end_local.astimezone(pytz.utc)
+                slot_end_utc = slot_end_local.astimezone(pytz.utc)
 
                 # Check conflicts
                 conflict = any(
@@ -177,10 +180,12 @@ async def get_available_slots(
                 )
 
                 if not conflict:
-                    results.append({
-                        "start": slot_start_local.isoformat(),
-                        "end":   slot_end_local.isoformat(),
-                    })
+                    results.append(
+                        {
+                            "start": slot_start_local.isoformat(),
+                            "end": slot_end_local.isoformat(),
+                        }
+                    )
                     if len(results) >= max_slots:
                         break
 
@@ -199,25 +204,32 @@ async def check_slot_in_schedule(
 ) -> bool:
     """Return True if slot_start–slot_end falls within configured schedule windows."""
     from app.models.scheduler import TenantSchedule
+
     tz = pytz.timezone(timezone_str or "Europe/Rome")
     local_start = slot_start.astimezone(tz)
-    local_end   = slot_end.astimezone(tz)
+    local_end = slot_end.astimezone(tz)
     dow = local_start.weekday()  # 0=Monday
 
     async with get_session(tenant_id=tenant_id) as session:
-        sched_rows = (await session.execute(
-            select(TenantSchedule).where(
-                TenantSchedule.tenant_id == tenant_id,
-                TenantSchedule.day_of_week == dow,
-                TenantSchedule.is_active.is_(True),
+        sched_rows = (
+            (
+                await session.execute(
+                    select(TenantSchedule).where(
+                        TenantSchedule.tenant_id == tenant_id,
+                        TenantSchedule.day_of_week == dow,
+                        TenantSchedule.is_active.is_(True),
+                    )
+                )
             )
-        )).scalars().all()
+            .scalars()
+            .all()
+        )
 
     if not sched_rows:
         return False  # no schedule = no availability
 
     slot_start_t = local_start.time().replace(second=0, microsecond=0)
-    slot_end_t   = local_end.time().replace(second=0, microsecond=0)
+    slot_end_t = local_end.time().replace(second=0, microsecond=0)
 
     for s in sched_rows:
         if s.start_time <= slot_start_t and slot_end_t <= s.end_time:
@@ -237,34 +249,39 @@ async def check_slot_available(
     Checks bookings, blocked slots AND active reservations (15 min holds).
     `exclude_session_id` permette a una stessa sessione di non competere con se stessa.
     """
-    from datetime import datetime as _dt, timezone as _tz
-    async with get_session(tenant_id=tenant_id) as session:
-        from app.models.tenant import Booking, Reservation
-        from app.models.scheduler import BlockedSlot
+    from datetime import datetime as _dt
 
-        booking_conflict = (await session.execute(
-            select(Booking.id).where(
-                and_(
-                    Booking.tenant_id == tenant_id,
-                    Booking.status.in_(["confirmed", "reserved", "pending_approval"]),
-                    Booking.start_iso_utc < slot_end,
-                    Booking.end_iso_utc   > slot_start,
+    async with get_session(tenant_id=tenant_id) as session:
+        from app.models.scheduler import BlockedSlot
+        from app.models.tenant import Booking, Reservation
+
+        booking_conflict = (
+            await session.execute(
+                select(Booking.id)
+                .where(
+                    and_(
+                        Booking.tenant_id == tenant_id,
+                        Booking.status.in_(["confirmed", "reserved", "pending_approval"]),
+                        Booking.start_iso_utc < slot_end,
+                        Booking.end_iso_utc > slot_start,
+                    )
                 )
-            ).limit(1)
-        )).scalar_one_or_none()
+                .limit(1)
+            )
+        ).scalar_one_or_none()
 
         if booking_conflict:
             return False
 
         # Active reservations (15 min temporary holds)
-        now_utc = _dt.now(_tz.utc)
+        now_utc = _dt.now(UTC)
         resv_stmt = select(Reservation.id).where(
             and_(
                 Reservation.tenant_id == tenant_id,
                 Reservation.status == "active",
                 Reservation.expires_at > now_utc,
                 Reservation.start_iso_utc < slot_end,
-                Reservation.end_iso_utc   > slot_start,
+                Reservation.end_iso_utc > slot_start,
             )
         )
         if exclude_session_id:
@@ -274,20 +291,25 @@ async def check_slot_available(
         if reservation_conflict:
             return False
 
-        block_conflict = (await session.execute(
-            select(BlockedSlot.id).where(
-                and_(
-                    BlockedSlot.tenant_id == tenant_id,
-                    BlockedSlot.start_utc < slot_end,
-                    BlockedSlot.end_utc   > slot_start,
+        block_conflict = (
+            await session.execute(
+                select(BlockedSlot.id)
+                .where(
+                    and_(
+                        BlockedSlot.tenant_id == tenant_id,
+                        BlockedSlot.start_utc < slot_end,
+                        BlockedSlot.end_utc > slot_start,
+                    )
                 )
-            ).limit(1)
-        )).scalar_one_or_none()
+                .limit(1)
+            )
+        ).scalar_one_or_none()
 
         return block_conflict is None
 
 
 # ── Google Calendar sync (Phase 2) ────────────────────────────────────────────
+
 
 async def sync_google_calendar(tenant_id: uuid.UUID) -> int:
     """
@@ -296,17 +318,20 @@ async def sync_google_calendar(tenant_id: uuid.UUID) -> int:
 
     Requires calendar_integrations row with provider='google' and valid tokens.
     """
-    from app.models.scheduler import CalendarIntegration, BlockedSlot
     import httpx
 
+    from app.models.scheduler import BlockedSlot, CalendarIntegration
+
     async with get_session(tenant_id=tenant_id) as session:
-        integration = (await session.execute(
-            select(CalendarIntegration).where(
-                CalendarIntegration.tenant_id == tenant_id,
-                CalendarIntegration.provider == "google",
-                CalendarIntegration.is_active.is_(True),
+        integration = (
+            await session.execute(
+                select(CalendarIntegration).where(
+                    CalendarIntegration.tenant_id == tenant_id,
+                    CalendarIntegration.provider == "google",
+                    CalendarIntegration.is_active.is_(True),
+                )
             )
-        )).scalar_one_or_none()
+        ).scalar_one_or_none()
 
         if not integration:
             logger.info("no_google_integration", tenant_id=str(tenant_id))
@@ -320,7 +345,7 @@ async def sync_google_calendar(tenant_id: uuid.UUID) -> int:
         calendar_id = integration.calendar_id or "primary"
 
     # Fetch events from Google Calendar API
-    now_utc = datetime.now(timezone.utc)
+    now_utc = datetime.now(UTC)
     time_min = now_utc.isoformat()
     time_max = (now_utc + timedelta(days=MAX_DAYS_AHEAD)).isoformat()
 
@@ -334,12 +359,11 @@ async def sync_google_calendar(tenant_id: uuid.UUID) -> int:
                 "singleEvents": "true",
                 "orderBy": "startTime",
                 "maxResults": 250,
-            }
+            },
         )
 
     if r.status_code != 200:
-        logger.error("google_calendar_fetch_failed",
-                     status=r.status_code, body=r.text[:200])
+        logger.error("google_calendar_fetch_failed", status=r.status_code, body=r.text[:200])
         return 0
 
     events = r.json().get("items", [])
@@ -349,22 +373,28 @@ async def sync_google_calendar(tenant_id: uuid.UUID) -> int:
         for evt in events:
             # Skip all-day events (no time component)
             start_raw = evt.get("start", {})
-            end_raw   = evt.get("end", {})
+            end_raw = evt.get("end", {})
             if "date" in start_raw and "dateTime" not in start_raw:
                 continue
 
             try:
                 from dateutil import parser as dtparser
-                start_utc = dtparser.parse(start_raw["dateTime"]).astimezone(pytz.utc).replace(tzinfo=timezone.utc)
-                end_utc   = dtparser.parse(end_raw["dateTime"]).astimezone(pytz.utc).replace(tzinfo=timezone.utc)
+
+                start_utc = (
+                    dtparser.parse(start_raw["dateTime"]).astimezone(pytz.utc).replace(tzinfo=UTC)
+                )
+                end_utc = (
+                    dtparser.parse(end_raw["dateTime"]).astimezone(pytz.utc).replace(tzinfo=UTC)
+                )
             except Exception:
                 continue
 
             ext_id = evt.get("id", "")
-            title  = evt.get("summary", "Occupato")
+            title = evt.get("summary", "Occupato")
 
             # Upsert: delete old record for this external_id, insert fresh
             from sqlalchemy import delete as sa_delete
+
             await session.execute(
                 sa_delete(BlockedSlot).where(
                     BlockedSlot.tenant_id == tenant_id,
@@ -372,18 +402,21 @@ async def sync_google_calendar(tenant_id: uuid.UUID) -> int:
                     BlockedSlot.source == "google",
                 )
             )
-            session.add(BlockedSlot(
-                tenant_id=tenant_id,
-                start_utc=start_utc,
-                end_utc=end_utc,
-                source="google",
-                external_id=ext_id,
-                title=title,
-            ))
+            session.add(
+                BlockedSlot(
+                    tenant_id=tenant_id,
+                    start_utc=start_utc,
+                    end_utc=end_utc,
+                    source="google",
+                    external_id=ext_id,
+                    title=title,
+                )
+            )
             synced += 1
 
         # Update last_sync_at
         from sqlalchemy import update as sa_update
+
         await session.execute(
             sa_update(CalendarIntegration)
             .where(CalendarIntegration.id == integration.id)
@@ -393,20 +426,28 @@ async def sync_google_calendar(tenant_id: uuid.UUID) -> int:
     # Purge old Google events that no longer exist (removed from calendar)
     async with get_session(tenant_id=tenant_id) as session:
         from sqlalchemy import delete as sa_delete
+
         # Remove all old google blocks in the future that weren't refreshed this sync
         synced_ids = {evt.get("id") for evt in events if evt.get("id")}
         if synced_ids:
-            from app.models.scheduler import BlockedSlot as BS
-            old_blocks = (await session.execute(
-                select(BS).where(
-                    BS.tenant_id == tenant_id,
-                    BS.source == "google",
-                    BS.end_utc > now_utc,
+            from app.models.scheduler import BlockedSlot
+
+            old_blocks = (
+                (
+                    await session.execute(
+                        select(BlockedSlot).where(
+                            BlockedSlot.tenant_id == tenant_id,
+                            BlockedSlot.source == "google",
+                            BlockedSlot.end_utc > now_utc,
+                        )
+                    )
                 )
-            )).scalars().all()
+                .scalars()
+                .all()
+            )
             for b in old_blocks:
                 if b.external_id and b.external_id not in synced_ids:
-                    await session.execute(sa_delete(BS).where(BS.id == b.id))
+                    await session.execute(sa_delete(BlockedSlot).where(BlockedSlot.id == b.id))
 
     logger.info("google_calendar_synced", tenant_id=str(tenant_id), events=synced)
     return synced
@@ -420,25 +461,28 @@ async def write_booking_to_google_calendar(
     Write a confirmed booking as an event on Google Calendar.
     Returns True on success.
     """
-    from app.models.scheduler import CalendarIntegration
-    from app.models.tenant import Booking
     import httpx
 
+    from app.models.scheduler import CalendarIntegration
+    from app.models.tenant import Booking
+
     async with get_session(tenant_id=tenant_id) as session:
-        integration = (await session.execute(
-            select(CalendarIntegration).where(
-                CalendarIntegration.tenant_id == tenant_id,
-                CalendarIntegration.provider == "google",
-                CalendarIntegration.is_active.is_(True),
+        integration = (
+            await session.execute(
+                select(CalendarIntegration).where(
+                    CalendarIntegration.tenant_id == tenant_id,
+                    CalendarIntegration.provider == "google",
+                    CalendarIntegration.is_active.is_(True),
+                )
             )
-        )).scalar_one_or_none()
+        ).scalar_one_or_none()
 
         if not integration:
             return False
 
-        booking = (await session.execute(
-            select(Booking).where(Booking.id == booking_id)
-        )).scalar_one_or_none()
+        booking = (
+            await session.execute(select(Booking).where(Booking.id == booking_id))
+        ).scalar_one_or_none()
 
         if not booking:
             return False
@@ -454,7 +498,7 @@ async def write_booking_to_google_calendar(
         "summary": f"Prenotazione: {booking.patient_name}",
         "description": booking.patient_notes or "",
         "start": {"dateTime": booking.start_iso_utc.isoformat(), "timeZone": "UTC"},
-        "end":   {"dateTime": booking.end_iso_utc.isoformat(),   "timeZone": "UTC"},
+        "end": {"dateTime": booking.end_iso_utc.isoformat(), "timeZone": "UTC"},
         "reminders": {"useDefault": True},
     }
 
@@ -474,6 +518,7 @@ async def write_booking_to_google_calendar(
     if google_event_id:
         async with get_session(tenant_id=tenant_id) as session:
             from sqlalchemy import update as sa_update
+
             await session.execute(
                 sa_update(Booking)
                 .where(Booking.id == booking_id)
@@ -488,17 +533,20 @@ async def delete_booking_from_google_calendar(
     google_event_id: str,
 ) -> bool:
     """Delete a booking event from Google Calendar."""
-    from app.models.scheduler import CalendarIntegration
     import httpx
 
+    from app.models.scheduler import CalendarIntegration
+
     async with get_session(tenant_id=tenant_id) as session:
-        integration = (await session.execute(
-            select(CalendarIntegration).where(
-                CalendarIntegration.tenant_id == tenant_id,
-                CalendarIntegration.provider == "google",
-                CalendarIntegration.is_active.is_(True),
+        integration = (
+            await session.execute(
+                select(CalendarIntegration).where(
+                    CalendarIntegration.tenant_id == tenant_id,
+                    CalendarIntegration.provider == "google",
+                    CalendarIntegration.is_active.is_(True),
+                )
             )
-        )).scalar_one_or_none()
+        ).scalar_one_or_none()
 
         if not integration:
             return False
@@ -520,19 +568,21 @@ async def delete_booking_from_google_calendar(
 
 # ── Token management ──────────────────────────────────────────────────────────
 
+
 async def _get_valid_google_token(integration: Any, session: Any = None) -> str | None:
     """Return valid access token, refreshing if needed."""
-    from app.models.scheduler import CalendarIntegration
     import httpx
-    from app.core.config import settings
 
-    now = datetime.now(timezone.utc)
+    from app.core.config import settings
+    from app.models.scheduler import CalendarIntegration
+
+    now = datetime.now(UTC)
 
     # Token still valid (with 5 min buffer)
     if integration.token_expiry and integration.access_token:
         expiry = integration.token_expiry
         if expiry.tzinfo is None:
-            expiry = expiry.replace(tzinfo=timezone.utc)
+            expiry = expiry.replace(tzinfo=UTC)
         if expiry > now + timedelta(minutes=5):
             return integration.access_token
 
@@ -540,7 +590,7 @@ async def _get_valid_google_token(integration: Any, session: Any = None) -> str 
     if not integration.refresh_token:
         return None
 
-    client_id     = getattr(settings, "google_oauth_client_id", "") or ""
+    client_id = getattr(settings, "google_oauth_client_id", "") or ""
     client_secret = getattr(settings, "google_oauth_client_secret", "") or ""
 
     if not client_id or not client_secret:
@@ -551,11 +601,11 @@ async def _get_valid_google_token(integration: Any, session: Any = None) -> str 
         r = await client.post(
             "https://oauth2.googleapis.com/token",
             data={
-                "grant_type":    "refresh_token",
+                "grant_type": "refresh_token",
                 "refresh_token": integration.refresh_token,
-                "client_id":     client_id,
+                "client_id": client_id,
                 "client_secret": client_secret,
-            }
+            },
         )
 
     if r.status_code != 200:
@@ -563,12 +613,13 @@ async def _get_valid_google_token(integration: Any, session: Any = None) -> str 
         return None
 
     data = r.json()
-    new_token   = data.get("access_token")
-    expires_in  = data.get("expires_in", 3600)
-    new_expiry  = now + timedelta(seconds=expires_in)
+    new_token = data.get("access_token")
+    expires_in = data.get("expires_in", 3600)
+    new_expiry = now + timedelta(seconds=expires_in)
 
     # Persist refreshed token
     from sqlalchemy import update as sa_update
+
     if session is not None:
         await session.execute(
             sa_update(CalendarIntegration)
@@ -590,17 +641,18 @@ async def _get_valid_google_token(integration: Any, session: Any = None) -> str 
 #  MICROSOFT CALENDAR (Phase 3)
 # ══════════════════════════════════════════════════════════════════════════════
 
+
 async def _get_valid_microsoft_token(integration: Any, session: Any = None) -> str | None:
     """Return valid Microsoft access token, refreshing if needed."""
     from app.models.scheduler import CalendarIntegration
     from app.services.microsoft_calendar import refresh_access_token
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     if integration.token_expiry and integration.access_token:
         expiry = integration.token_expiry
         if expiry.tzinfo is None:
-            expiry = expiry.replace(tzinfo=timezone.utc)
+            expiry = expiry.replace(tzinfo=UTC)
         if expiry > now + timedelta(minutes=5):
             return integration.access_token
 
@@ -613,10 +665,12 @@ async def _get_valid_microsoft_token(integration: Any, session: Any = None) -> s
         logger.error("microsoft_token_refresh_error", error=str(exc))
         return None
 
-    new_token  = data.get("access_token")
+    new_token = data.get("access_token")
     expires_in = data.get("expires_in", 3600)
     new_expiry = now + timedelta(seconds=expires_in)
-    new_refresh = data.get("refresh_token") or integration.refresh_token  # MS rotates refresh tokens
+    new_refresh = (
+        data.get("refresh_token") or integration.refresh_token
+    )  # MS rotates refresh tokens
 
     from sqlalchemy import update as sa_update
 
@@ -649,18 +703,22 @@ async def sync_microsoft_calendar(tenant_id: uuid.UUID) -> int:
 
     Returns the number of events synced.
     """
+    from sqlalchemy import delete as sa_delete
+    from sqlalchemy import update as sa_update
+
     from app.models.scheduler import BlockedSlot, CalendarIntegration
     from app.services.microsoft_calendar import list_events
-    from sqlalchemy import delete as sa_delete, update as sa_update
 
     async with get_session(tenant_id=tenant_id) as session:
-        integration = (await session.execute(
-            select(CalendarIntegration).where(
-                CalendarIntegration.tenant_id == tenant_id,
-                CalendarIntegration.provider == "microsoft",
-                CalendarIntegration.is_active.is_(True),
+        integration = (
+            await session.execute(
+                select(CalendarIntegration).where(
+                    CalendarIntegration.tenant_id == tenant_id,
+                    CalendarIntegration.provider == "microsoft",
+                    CalendarIntegration.is_active.is_(True),
+                )
             )
-        )).scalar_one_or_none()
+        ).scalar_one_or_none()
 
         if not integration:
             return 0
@@ -672,9 +730,9 @@ async def sync_microsoft_calendar(tenant_id: uuid.UUID) -> int:
 
         calendar_id = integration.calendar_id or "primary"
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     start = now - timedelta(hours=1)
-    end   = now + timedelta(days=60)
+    end = now + timedelta(days=60)
 
     try:
         events = await list_events(token, calendar_id, start, end)
@@ -689,42 +747,46 @@ async def sync_microsoft_calendar(tenant_id: uuid.UUID) -> int:
             if event.get("isCancelled"):
                 continue
 
-            ext_id     = event.get("id", "")
-            subject    = event.get("subject", "Outlook event")
+            ext_id = event.get("id", "")
+            subject = event.get("subject", "Outlook event")
             start_dt_raw = event.get("start", {}).get("dateTime", "")
-            end_dt_raw   = event.get("end", {}).get("dateTime", "")
+            end_dt_raw = event.get("end", {}).get("dateTime", "")
 
             if not ext_id or not start_dt_raw or not end_dt_raw:
                 continue
 
             try:
-                slot_start = datetime.fromisoformat(start_dt_raw.rstrip("Z")).replace(tzinfo=timezone.utc)
-                slot_end   = datetime.fromisoformat(end_dt_raw.rstrip("Z")).replace(tzinfo=timezone.utc)
+                slot_start = datetime.fromisoformat(start_dt_raw.rstrip("Z")).replace(tzinfo=UTC)
+                slot_end = datetime.fromisoformat(end_dt_raw.rstrip("Z")).replace(tzinfo=UTC)
             except ValueError:
                 continue
 
             # Upsert: check if blocked_slot with this external_id already exists
-            existing = (await session.execute(
-                select(BlockedSlot).where(
-                    BlockedSlot.tenant_id == tenant_id,
-                    BlockedSlot.external_id == ext_id,
+            existing = (
+                await session.execute(
+                    select(BlockedSlot).where(
+                        BlockedSlot.tenant_id == tenant_id,
+                        BlockedSlot.external_id == ext_id,
+                    )
                 )
-            )).scalar_one_or_none()
+            ).scalar_one_or_none()
 
             if existing:
                 existing.start_time = slot_start
-                existing.end_time   = slot_end
-                existing.label      = subject
+                existing.end_time = slot_end
+                existing.label = subject
                 session.add(existing)
             else:
-                session.add(BlockedSlot(
-                    tenant_id=tenant_id,
-                    start_time=slot_start,
-                    end_time=slot_end,
-                    label=subject,
-                    source="microsoft",
-                    external_id=ext_id,
-                ))
+                session.add(
+                    BlockedSlot(
+                        tenant_id=tenant_id,
+                        start_time=slot_start,
+                        end_time=slot_end,
+                        label=subject,
+                        source="microsoft",
+                        external_id=ext_id,
+                    )
+                )
 
             synced_external_ids.append(ext_id)
 
@@ -749,7 +811,9 @@ async def sync_microsoft_calendar(tenant_id: uuid.UUID) -> int:
             .values(last_sync_at=now)
         )
 
-    logger.info("microsoft_calendar_synced", tenant_id=str(tenant_id), count=len(synced_external_ids))
+    logger.info(
+        "microsoft_calendar_synced", tenant_id=str(tenant_id), count=len(synced_external_ids)
+    )
     return len(synced_external_ids)
 
 
@@ -767,20 +831,22 @@ async def write_booking_to_microsoft_calendar(
     from app.services.microsoft_calendar import create_event
 
     async with get_session(tenant_id=tenant_id) as session:
-        integration = (await session.execute(
-            select(CalendarIntegration).where(
-                CalendarIntegration.tenant_id == tenant_id,
-                CalendarIntegration.provider == "microsoft",
-                CalendarIntegration.is_active.is_(True),
+        integration = (
+            await session.execute(
+                select(CalendarIntegration).where(
+                    CalendarIntegration.tenant_id == tenant_id,
+                    CalendarIntegration.provider == "microsoft",
+                    CalendarIntegration.is_active.is_(True),
+                )
             )
-        )).scalar_one_or_none()
+        ).scalar_one_or_none()
 
         if not integration:
             return False
 
-        booking = (await session.execute(
-            select(Booking).where(Booking.id == booking_id)
-        )).scalar_one_or_none()
+        booking = (
+            await session.execute(select(Booking).where(Booking.id == booking_id))
+        ).scalar_one_or_none()
 
         if not booking:
             return False
@@ -792,10 +858,10 @@ async def write_booking_to_microsoft_calendar(
         calendar_id = integration.calendar_id or "primary"
 
     try:
-        subject    = f"Prenotazione: {booking.patient_name or 'Paziente'}"
-        start_dt   = booking.start_time
-        end_dt     = booking.end_time
-        body_text  = f"Paziente: {booking.patient_name}\nTel: {booking.patient_phone}"
+        subject = f"Prenotazione: {booking.patient_name or 'Paziente'}"
+        start_dt = booking.start_time
+        end_dt = booking.end_time
+        body_text = f"Paziente: {booking.patient_name}\nTel: {booking.patient_phone}"
 
         event = await create_event(
             access_token=token,
@@ -812,6 +878,7 @@ async def write_booking_to_microsoft_calendar(
 
     if ms_event_id:
         from sqlalchemy import update as sa_update
+
         async with get_session(tenant_id=tenant_id) as session:
             await session.execute(
                 sa_update(Booking)
@@ -835,13 +902,15 @@ async def delete_booking_from_microsoft_calendar(
     from app.services.microsoft_calendar import delete_event
 
     async with get_session(tenant_id=tenant_id) as session:
-        integration = (await session.execute(
-            select(CalendarIntegration).where(
-                CalendarIntegration.tenant_id == tenant_id,
-                CalendarIntegration.provider == "microsoft",
-                CalendarIntegration.is_active.is_(True),
+        integration = (
+            await session.execute(
+                select(CalendarIntegration).where(
+                    CalendarIntegration.tenant_id == tenant_id,
+                    CalendarIntegration.provider == "microsoft",
+                    CalendarIntegration.is_active.is_(True),
+                )
             )
-        )).scalar_one_or_none()
+        ).scalar_one_or_none()
 
         if not integration:
             return False

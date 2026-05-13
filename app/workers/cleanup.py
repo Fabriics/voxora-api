@@ -7,7 +7,7 @@ marks stale reservations as expired in PostgreSQL.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import update
 
@@ -26,7 +26,7 @@ async def run_cleanup() -> None:
     2. Redis idempotency keys expire via TTL — no manual cleanup needed
        (arq stores them with the idempotency_ttl set in settings)
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     # 1. Expire stale reservations (older than 30 minutes and still 'active')
     cutoff = now - timedelta(minutes=30)

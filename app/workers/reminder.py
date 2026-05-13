@@ -7,7 +7,8 @@ Scenario F: processes patient reply to reminder (confirm / cancel).
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+import uuid
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select, update
 
@@ -30,7 +31,7 @@ async def run_reminder_dispatch() -> None:
     - start_iso_utc is between now+23h and now+25h (2h window to avoid double-sending)
     - tenant has feature_reminders = true
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     window_start = now + timedelta(hours=23)
     window_end = now + timedelta(hours=25)
 
@@ -61,11 +62,11 @@ async def _send_reminder(booking: Booking, tenant: Client) -> None:
 
     # Load service name
     from sqlalchemy import select as sel
+
     from app.models.tenant import Service
+
     async with get_session(tenant_id=tenant.id) as session:
-        svc_result = await session.execute(
-            sel(Service).where(Service.id == booking.service_id)
-        )
+        svc_result = await session.execute(sel(Service).where(Service.id == booking.service_id))
         service = svc_result.scalar_one_or_none()
 
     service_name = service.name if service else "appuntamento"
@@ -79,8 +80,7 @@ async def _send_reminder(booking: Booking, tenant: Client) -> None:
     )
 
     result = await wa_service.send_whatsapp(
-        booking.patient_phone, message,
-        tenant_slug=getattr(tenant, "slug", "")
+        booking.patient_phone, message, tenant_slug=getattr(tenant, "slug", "")
     )
 
     if result.success:
@@ -88,7 +88,7 @@ async def _send_reminder(booking: Booking, tenant: Client) -> None:
             await session.execute(
                 update(Booking)
                 .where(Booking.id == booking.id)
-                .values(reminder_sent_at=datetime.now(timezone.utc))
+                .values(reminder_sent_at=datetime.now(UTC))
             )
         logger.info("reminder_sent", booking_id=str(booking.id))
     else:
@@ -98,6 +98,7 @@ async def _send_reminder(booking: Booking, tenant: Client) -> None:
 async def _send_confirmation(booking_id: str) -> None:
     """Send booking confirmation message after owner approval or direct confirm."""
     from uuid import UUID
+
     async with get_session() as session:
         stmt = (
             select(Booking, Client)
@@ -116,10 +117,9 @@ async def _send_confirmation(booking_id: str) -> None:
         return
 
     from app.models.tenant import Service
+
     async with get_session(tenant_id=tenant.id) as session:
-        svc_result = await session.execute(
-            select(Service).where(Service.id == booking.service_id)
-        )
+        svc_result = await session.execute(select(Service).where(Service.id == booking.service_id))
         service = svc_result.scalar_one_or_none()
 
     service_name = service.name if service else "appuntamento"
@@ -141,6 +141,7 @@ async def _send_confirmation(booking_id: str) -> None:
 async def _send_rejection(booking_id: str, reason: str) -> None:
     """Notify patient their booking was rejected by the owner."""
     from uuid import UUID
+
     async with get_session() as session:
         stmt = (
             select(Booking, Client)
@@ -155,10 +156,9 @@ async def _send_rejection(booking_id: str, reason: str) -> None:
 
     booking, tenant = row
     from app.models.tenant import Service
+
     async with get_session(tenant_id=tenant.id) as session:
-        svc_result = await session.execute(
-            select(Service).where(Service.id == booking.service_id)
-        )
+        svc_result = await session.execute(select(Service).where(Service.id == booking.service_id))
         service = svc_result.scalar_one_or_none()
 
     message = wa_service.render_cancellation_notice(
@@ -177,6 +177,7 @@ async def _send_rejection(booking_id: str, reason: str) -> None:
 async def _send_owner_approval(booking_id: str, approve_url: str, reject_url: str) -> None:
     """Send WhatsApp approval request to tenant owner with approve/reject links."""
     from uuid import UUID
+
     async with get_session() as session:
         stmt = (
             select(Booking, Client)
@@ -197,10 +198,9 @@ async def _send_owner_approval(booking_id: str, approve_url: str, reject_url: st
         return
 
     from app.models.tenant import Service
+
     async with get_session(tenant_id=tenant.id) as session:
-        svc_result = await session.execute(
-            select(Service).where(Service.id == booking.service_id)
-        )
+        svc_result = await session.execute(select(Service).where(Service.id == booking.service_id))
         service = svc_result.scalar_one_or_none()
 
     service_name = service.name if service else "appuntamento"
@@ -219,15 +219,14 @@ async def _send_owner_approval(booking_id: str, approve_url: str, reject_url: st
         message += f"\n📞 Tel. paziente: {booking.patient_phone}"
 
     result = await wa_service.send_whatsapp(
-        tenant.owner_phone, message,
-        tenant_slug=getattr(tenant, "slug", "")
+        tenant.owner_phone, message, tenant_slug=getattr(tenant, "slug", "")
     )
     if result.success:
         async with get_session(tenant_id=tenant.id) as session:
             await session.execute(
                 update(Booking)
                 .where(Booking.id == UUID(booking_id))
-                .values(owner_notified_at_utc=datetime.now(timezone.utc))
+                .values(owner_notified_at_utc=datetime.now(UTC))
             )
         logger.info("owner_approval_sent", booking_id=booking_id)
     else:
@@ -237,7 +236,7 @@ async def _send_owner_approval(booking_id: str, approve_url: str, reject_url: st
 async def _process_reply(
     from_number: str,
     action: str,
-    tenant_id: "uuid.UUID | None" = None,
+    tenant_id: uuid.UUID | None = None,
 ) -> None:
     """
     Process patient reply to reminder ('confirm' or 'cancel').
@@ -254,9 +253,11 @@ async def _process_reply(
 
     Post scheduler interno, non usa più Cal.com.
     """
-    from app.models.tenant import Client
-    from sqlalchemy import select as _sel
     import uuid
+
+    from sqlalchemy import select as _sel
+
+    from app.models.tenant import Client
 
     if tenant_id is None:
         logger.error(
@@ -269,7 +270,7 @@ async def _process_reply(
     if isinstance(tenant_id, str):
         tenant_id = uuid.UUID(tenant_id)
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     # Fix C2: scope to tenant_id (RLS + explicit filter for defence-in-depth).
     async with get_session(tenant_id=tenant_id) as session:
@@ -295,9 +296,7 @@ async def _process_reply(
 
     # Carica tenant per accesso al nome studio e owner_phone
     async with get_session(tenant_id=tenant_id) as session:
-        tenant_result = await session.execute(
-            _sel(Client).where(Client.id == booking.tenant_id)
-        )
+        tenant_result = await session.execute(_sel(Client).where(Client.id == booking.tenant_id))
         tenant = tenant_result.scalar_one_or_none()
 
     if not tenant:
@@ -308,18 +307,13 @@ async def _process_reply(
         # Marca confermato, ringraziamento
         async with get_session(tenant_id=tenant.id) as session:
             await session.execute(
-                update(Booking)
-                .where(Booking.id == booking.id)
-                .values(reminder_confirmed_at=now)
+                update(Booking).where(Booking.id == booking.id).values(reminder_confirmed_at=now)
             )
         thanks = (
             f"Perfetto {(booking.patient_name or '').split()[0] if booking.patient_name else ''}! "
             f"Confermiamo il suo appuntamento. A presto."
         )
-        await wa_service.send_whatsapp(
-            from_number, thanks,
-            tenant_slug=getattr(tenant, "slug", "")
-        )
+        await wa_service.send_whatsapp(from_number, thanks, tenant_slug=getattr(tenant, "slug", ""))
         logger.info("reminder_reply_confirmed", booking_id=str(booking.id))
         return
 
@@ -329,9 +323,11 @@ async def _process_reply(
             await session.execute(
                 update(Booking)
                 .where(Booking.id == booking.id)
-                .values(status="cancelled",
-                        cancelled_at=now,
-                        cancellation_reason="Cancellazione tramite risposta promemoria")
+                .values(
+                    status="cancelled",
+                    cancelled_at=now,
+                    cancellation_reason="Cancellazione tramite risposta promemoria",
+                )
             )
         # Conferma al paziente
         name = (booking.patient_name or "").split()[0] if booking.patient_name else ""
@@ -339,14 +335,12 @@ async def _process_reply(
             f"{'Gentile ' + name + ', ' if name else ''}abbiamo annullato il suo appuntamento. "
             f"Se desidera prenotarne un altro, ci contatti pure. Buona giornata."
         )
-        await wa_service.send_whatsapp(
-            from_number, msg,
-            tenant_slug=getattr(tenant, "slug", "")
-        )
+        await wa_service.send_whatsapp(from_number, msg, tenant_slug=getattr(tenant, "slug", ""))
         # Notifica owner se configurato
         owner_phone = getattr(tenant, "owner_phone", None)
         if owner_phone:
             import pytz
+
             tz = pytz.timezone(tenant.timezone or "Europe/Rome")
             local = booking.start_iso_utc.astimezone(tz)
             date_str = local.strftime("%d/%m/%Y alle %H:%M")
@@ -358,8 +352,7 @@ async def _process_reply(
             )
             try:
                 await wa_service.send_whatsapp(
-                    owner_phone, owner_msg,
-                    tenant_slug=getattr(tenant, "slug", "")
+                    owner_phone, owner_msg, tenant_slug=getattr(tenant, "slug", "")
                 )
             except Exception as exc:
                 logger.error("owner_cancel_notify_failed", error=repr(exc))

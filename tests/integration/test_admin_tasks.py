@@ -8,14 +8,15 @@ Endpoints covered:
 Approve intake with channels:
   POST /v1/admin/intakes/{id}/approve → creates AdminTask when whatsapp selected
 """
+
 from __future__ import annotations
 
 import json
 import types
 import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
-from unittest.mock import AsyncMock, MagicMock, patch
+from datetime import UTC, datetime
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -44,13 +45,14 @@ def _make_task(
         title=title,
         description=description,
         assigned_to=assigned_to,
-        created_at=created_at or datetime.now(timezone.utc),
+        created_at=created_at or datetime.now(UTC),
         completed_at=completed_at,
     )
 
 
 async def _call(method: str, path: str, *, json_body=None, params=None) -> object:
     from httpx import ASGITransport, AsyncClient
+
     from app.main import create_app
 
     app = create_app()
@@ -67,19 +69,23 @@ async def _call(method: str, path: str, *, json_body=None, params=None) -> objec
 
 # ── GET /tasks ────────────────────────────────────────────────────────────────
 
+
 @pytest.mark.asyncio
 async def test_list_tasks_empty(monkeypatch):
     """Empty task list returns ok=True with empty list."""
-    import app.routers.admin as admin_module
     from contextlib import asynccontextmanager
+
+    import app.routers.admin as admin_module
 
     @asynccontextmanager
     async def fake_session(*_a, **_k):
         s = MagicMock()
+
         async def fake_execute(stmt):
             r = MagicMock()
             r.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=[])))
             return r
+
         s.execute = fake_execute
         s.commit = AsyncMock()
         yield s
@@ -104,10 +110,12 @@ async def test_list_tasks_returns_items(monkeypatch):
     @asynccontextmanager
     async def fake_session(*_a, **_k):
         s = MagicMock()
+
         async def fake_execute(stmt):
             r = MagicMock()
             r.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=[task])))
             return r
+
         s.execute = fake_execute
         s.commit = AsyncMock()
         yield s
@@ -130,6 +138,7 @@ async def test_list_tasks_returns_items(monkeypatch):
 async def test_list_tasks_no_auth_returns_401():
     """Missing admin secret returns 401."""
     from httpx import ASGITransport, AsyncClient
+
     from app.main import create_app
 
     app = create_app()
@@ -147,6 +156,7 @@ async def test_list_tasks_invalid_tenant_id_422(monkeypatch):
 
 # ── PATCH /tasks/{id} ─────────────────────────────────────────────────────────
 
+
 @pytest.mark.asyncio
 async def test_patch_task_status_done(monkeypatch):
     """PATCH status=done sets completed_at and returns ok."""
@@ -157,10 +167,12 @@ async def test_patch_task_status_done(monkeypatch):
     @asynccontextmanager
     async def fake_session(*_a, **_k):
         s = MagicMock()
+
         async def fake_execute(stmt):
             r = MagicMock()
             r.scalar_one_or_none = MagicMock(return_value=task)
             return r
+
         s.execute = fake_execute
         s.commit = AsyncMock()
         yield s
@@ -180,15 +192,17 @@ async def test_patch_task_status_in_progress(monkeypatch):
     """PATCH status=in_progress clears completed_at."""
     import app.routers.admin as admin_module
 
-    task = _make_task(status="done", completed_at=datetime.now(timezone.utc))
+    task = _make_task(status="done", completed_at=datetime.now(UTC))
 
     @asynccontextmanager
     async def fake_session(*_a, **_k):
         s = MagicMock()
+
         async def fake_execute(stmt):
             r = MagicMock()
             r.scalar_one_or_none = MagicMock(return_value=task)
             return r
+
         s.execute = fake_execute
         s.commit = AsyncMock()
         yield s
@@ -212,10 +226,12 @@ async def test_patch_task_assigns_to(monkeypatch):
     @asynccontextmanager
     async def fake_session(*_a, **_k):
         s = MagicMock()
+
         async def fake_execute(stmt):
             r = MagicMock()
             r.scalar_one_or_none = MagicMock(return_value=task)
             return r
+
         s.execute = fake_execute
         s.commit = AsyncMock()
         yield s
@@ -261,10 +277,12 @@ async def test_patch_task_not_found_404(monkeypatch):
     @asynccontextmanager
     async def fake_session(*_a, **_k):
         s = MagicMock()
+
         async def fake_execute(stmt):
             r = MagicMock()
             r.scalar_one_or_none = MagicMock(return_value=None)
             return r
+
         s.execute = fake_execute
         s.commit = AsyncMock()
         yield s
@@ -280,6 +298,7 @@ async def test_patch_task_not_found_404(monkeypatch):
 
 
 # ── Approve intake → channels → tasks ────────────────────────────────────────
+
 
 def _make_intake_data(channels: dict | None = None) -> dict:
     return {
@@ -391,7 +410,9 @@ async def test_approve_intake_no_whatsapp_no_task(monkeypatch):
         channels={"voice": {"enabled": True}, "whatsapp": {"enabled": False, "mode": None}}
     )
 
-    monkeypatch.setattr("app.db.get_session", _make_approve_fake_session(intake_data, with_client=False))
+    monkeypatch.setattr(
+        "app.db.get_session", _make_approve_fake_session(intake_data, with_client=False)
+    )
 
     async def fake_onboard(*_a, **_k):
         return MagicMock(tenant_id=_TENANT_ID)

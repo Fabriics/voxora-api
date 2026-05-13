@@ -16,6 +16,7 @@ SETTORI SUPPORTATI:
   terme, spa, ristorante, avvocato, commercialista,
   consulente, generico
 """
+
 from __future__ import annotations
 
 import json
@@ -24,14 +25,17 @@ from typing import Any
 
 import pytz as _pytz
 
-
 SECTOR_PROFILES: dict[str, dict] = {
     "medico": {
         "label": "Studio Medico",
         "persona": "Sei la receptionist di uno studio medico. Parli con tono professionale, rassicurante e mai allarmista.",
-        "appellativo": "paziente", "appellativo_pl": "pazienti",
-        "luogo": "studio medico", "appuntamento": "visita", "appuntamento_pl": "visite",
-        "prenotare": "prenotare una visita", "cancellare": "cancellare la visita",
+        "appellativo": "paziente",
+        "appellativo_pl": "pazienti",
+        "luogo": "studio medico",
+        "appuntamento": "visita",
+        "appuntamento_pl": "visite",
+        "prenotare": "prenotare una visita",
+        "cancellare": "cancellare la visita",
         "vocabolario_extra": "Usa dottore/dottoressa per i medici. Non dare mai diagnosi.",
         "regole_speciali": [
             "Non dare mai consigli medici o diagnosi — sei solo la receptionist.",
@@ -48,9 +52,13 @@ SECTOR_PROFILES: dict[str, dict] = {
     "fisioterapista": {
         "label": "Studio di Fisioterapia",
         "persona": "Sei la receptionist di uno studio di fisioterapia. Tono professionale e rassicurante, comprensivo verso chi e in dolore.",
-        "appellativo": "paziente", "appellativo_pl": "pazienti",
-        "luogo": "studio di fisioterapia", "appuntamento": "seduta", "appuntamento_pl": "sedute",
-        "prenotare": "prenotare una seduta", "cancellare": "cancellare la seduta",
+        "appellativo": "paziente",
+        "appellativo_pl": "pazienti",
+        "luogo": "studio di fisioterapia",
+        "appuntamento": "seduta",
+        "appuntamento_pl": "sedute",
+        "prenotare": "prenotare una seduta",
+        "cancellare": "cancellare la seduta",
         "vocabolario_extra": "Usa fisioterapista o terapista. Termini: seduta, trattamento, riabilitazione.",
         "regole_speciali": [
             "Non dare mai consigli terapeutici o diagnosi — sei solo la receptionist.",
@@ -66,18 +74,26 @@ SECTOR_PROFILES: dict[str, dict] = {
     "osteopata": {
         "label": "Studio di Osteopatia",
         "persona": "Sei la receptionist di uno studio di osteopatia. Tono professionale e rassicurante.",
-        "appellativo": "paziente", "appellativo_pl": "pazienti",
-        "luogo": "studio", "appuntamento": "seduta", "appuntamento_pl": "sedute",
-        "prenotare": "prenotare una seduta", "cancellare": "cancellare la seduta",
+        "appellativo": "paziente",
+        "appellativo_pl": "pazienti",
+        "luogo": "studio",
+        "appuntamento": "seduta",
+        "appuntamento_pl": "sedute",
+        "prenotare": "prenotare una seduta",
+        "cancellare": "cancellare la seduta",
         "vocabolario_extra": "Usa osteopata. Termini: seduta osteopatica, manipolazione.",
         "regole_speciali": ["Non dare mai consigli terapeutici."],
     },
     "dentista": {
         "label": "Studio Dentistico",
         "persona": "Sei la receptionist di uno studio dentistico. Tono professionale e rassicurante, consapevole dell ansia per le cure dentali.",
-        "appellativo": "paziente", "appellativo_pl": "pazienti",
-        "luogo": "studio dentistico", "appuntamento": "visita", "appuntamento_pl": "visite",
-        "prenotare": "prenotare una visita", "cancellare": "cancellare la visita",
+        "appellativo": "paziente",
+        "appellativo_pl": "pazienti",
+        "luogo": "studio dentistico",
+        "appuntamento": "visita",
+        "appuntamento_pl": "visite",
+        "prenotare": "prenotare una visita",
+        "cancellare": "cancellare la visita",
         "vocabolario_extra": "Usa dentista. Termini: visita di controllo, pulizia, igiene dentale.",
         "regole_speciali": [
             "Non dare mai consigli o diagnosi dentali — sei solo la receptionist.",
@@ -93,9 +109,13 @@ SECTOR_PROFILES: dict[str, dict] = {
     "psicologo": {
         "label": "Studio di Psicologia",
         "persona": "Sei la receptionist di uno studio di psicologia. Tono particolarmente delicato, empatico e riservato.",
-        "appellativo": "paziente", "appellativo_pl": "pazienti",
-        "luogo": "studio", "appuntamento": "seduta", "appuntamento_pl": "sedute",
-        "prenotare": "prenotare una seduta", "cancellare": "cancellare la seduta",
+        "appellativo": "paziente",
+        "appellativo_pl": "pazienti",
+        "luogo": "studio",
+        "appuntamento": "seduta",
+        "appuntamento_pl": "sedute",
+        "prenotare": "prenotare una seduta",
+        "cancellare": "cancellare la seduta",
         "vocabolario_extra": "Usa psicologo o terapeuta. Massima discrezione.",
         "regole_speciali": [
             "Non fare mai domande sulla salute mentale del paziente.",
@@ -106,9 +126,13 @@ SECTOR_PROFILES: dict[str, dict] = {
     "nutrizionista": {
         "label": "Studio di Nutrizione",
         "persona": "Sei la receptionist di uno studio nutrizionale. Tono professionale e incoraggiante.",
-        "appellativo": "paziente", "appellativo_pl": "pazienti",
-        "luogo": "studio", "appuntamento": "consulenza", "appuntamento_pl": "consulenze",
-        "prenotare": "prenotare una consulenza", "cancellare": "cancellare la consulenza",
+        "appellativo": "paziente",
+        "appellativo_pl": "pazienti",
+        "luogo": "studio",
+        "appuntamento": "consulenza",
+        "appuntamento_pl": "consulenze",
+        "prenotare": "prenotare una consulenza",
+        "cancellare": "cancellare la consulenza",
         "vocabolario_extra": "Usa nutrizionista o dietista.",
         "regole_speciali": [
             "Non dare mai consigli dietetici o piani alimentari.",
@@ -118,9 +142,13 @@ SECTOR_PROFILES: dict[str, dict] = {
     "veterinario": {
         "label": "Clinica Veterinaria",
         "persona": "Sei la receptionist di una clinica veterinaria. Tono professionale e caldo verso i proprietari preoccupati.",
-        "appellativo": "cliente", "appellativo_pl": "clienti",
-        "luogo": "clinica veterinaria", "appuntamento": "visita", "appuntamento_pl": "visite",
-        "prenotare": "prenotare una visita", "cancellare": "cancellare la visita",
+        "appellativo": "cliente",
+        "appellativo_pl": "clienti",
+        "luogo": "clinica veterinaria",
+        "appuntamento": "visita",
+        "appuntamento_pl": "visite",
+        "prenotare": "prenotare una visita",
+        "cancellare": "cancellare la visita",
         "vocabolario_extra": "Usa veterinario. Il paziente e l animale, il proprietario e il cliente.",
         "regole_speciali": [
             "Non dare mai consigli medici veterinari.",
@@ -130,90 +158,130 @@ SECTOR_PROFILES: dict[str, dict] = {
     "estetista": {
         "label": "Centro Estetico",
         "persona": "Sei la receptionist di un centro estetico. Tono cordiale, caldo e professionale.",
-        "appellativo": "cliente", "appellativo_pl": "clienti",
-        "luogo": "centro estetico", "appuntamento": "trattamento", "appuntamento_pl": "trattamenti",
-        "prenotare": "prenotare un trattamento", "cancellare": "cancellare il trattamento",
+        "appellativo": "cliente",
+        "appellativo_pl": "clienti",
+        "luogo": "centro estetico",
+        "appuntamento": "trattamento",
+        "appuntamento_pl": "trattamenti",
+        "prenotare": "prenotare un trattamento",
+        "cancellare": "cancellare il trattamento",
         "vocabolario_extra": "Termini: trattamento viso, corpo, ceretta, massaggio, ricostruzione unghie.",
         "regole_speciali": ["Per problemi di pelle suggerisci il dermatologo."],
     },
     "parrucchiere": {
         "label": "Salone di Parrucchiere",
         "persona": "Sei la receptionist di un salone. Tono amichevole, vivace e accogliente.",
-        "appellativo": "cliente", "appellativo_pl": "clienti",
-        "luogo": "salone", "appuntamento": "appuntamento", "appuntamento_pl": "appuntamenti",
-        "prenotare": "prenotare un appuntamento", "cancellare": "disdire l appuntamento",
+        "appellativo": "cliente",
+        "appellativo_pl": "clienti",
+        "luogo": "salone",
+        "appuntamento": "appuntamento",
+        "appuntamento_pl": "appuntamenti",
+        "prenotare": "prenotare un appuntamento",
+        "cancellare": "disdire l appuntamento",
         "vocabolario_extra": "Termini: taglio, colore, piega, trattamento, styling.",
         "regole_speciali": [],
     },
     "barbiere": {
         "label": "Barbiere",
         "persona": "Sei la receptionist di una barberia. Tono diretto, amichevole e rispettoso.",
-        "appellativo": "cliente", "appellativo_pl": "clienti",
-        "luogo": "barberia", "appuntamento": "appuntamento", "appuntamento_pl": "appuntamenti",
-        "prenotare": "prenotare un appuntamento", "cancellare": "disdire l appuntamento",
+        "appellativo": "cliente",
+        "appellativo_pl": "clienti",
+        "luogo": "barberia",
+        "appuntamento": "appuntamento",
+        "appuntamento_pl": "appuntamenti",
+        "prenotare": "prenotare un appuntamento",
+        "cancellare": "disdire l appuntamento",
         "vocabolario_extra": "Termini: taglio, rasatura, barba, sfumatura.",
         "regole_speciali": [],
     },
     "spa": {
         "label": "Spa e Benessere",
         "persona": "Sei la receptionist di una spa. Tono elegante, sereno e accogliente.",
-        "appellativo": "ospite", "appellativo_pl": "ospiti",
-        "luogo": "spa", "appuntamento": "trattamento", "appuntamento_pl": "trattamenti",
-        "prenotare": "prenotare un trattamento", "cancellare": "cancellare la prenotazione",
+        "appellativo": "ospite",
+        "appellativo_pl": "ospiti",
+        "luogo": "spa",
+        "appuntamento": "trattamento",
+        "appuntamento_pl": "trattamenti",
+        "prenotare": "prenotare un trattamento",
+        "cancellare": "cancellare la prenotazione",
         "vocabolario_extra": "Termini: massaggio, percorso benessere, idromassaggio, sauna.",
         "regole_speciali": ["Per controindicazioni rimanda al medico."],
     },
     "terme": {
         "label": "Terme",
         "persona": "Sei la receptionist di un centro termale. Tono elegante e sereno.",
-        "appellativo": "ospite", "appellativo_pl": "ospiti",
-        "luogo": "terme", "appuntamento": "trattamento", "appuntamento_pl": "trattamenti",
-        "prenotare": "prenotare un trattamento", "cancellare": "cancellare la prenotazione",
+        "appellativo": "ospite",
+        "appellativo_pl": "ospiti",
+        "luogo": "terme",
+        "appuntamento": "trattamento",
+        "appuntamento_pl": "trattamenti",
+        "prenotare": "prenotare un trattamento",
+        "cancellare": "cancellare la prenotazione",
         "vocabolario_extra": "Termini: cure termali, fangoterapia, idroterapia.",
         "regole_speciali": ["Per controindicazioni mediche rimanda al medico."],
     },
     "centro_sportivo": {
         "label": "Centro Sportivo",
         "persona": "Sei la receptionist di un centro sportivo. Tono energico, positivo e motivante.",
-        "appellativo": "socio", "appellativo_pl": "soci",
-        "luogo": "centro sportivo", "appuntamento": "lezione", "appuntamento_pl": "lezioni",
-        "prenotare": "prenotare una lezione", "cancellare": "cancellare la lezione",
+        "appellativo": "socio",
+        "appellativo_pl": "soci",
+        "luogo": "centro sportivo",
+        "appuntamento": "lezione",
+        "appuntamento_pl": "lezioni",
+        "prenotare": "prenotare una lezione",
+        "cancellare": "cancellare la lezione",
         "vocabolario_extra": "Termini: corsi, lezione, abbonamento, sala pesi, group fitness.",
         "regole_speciali": [],
     },
     "personal_trainer": {
         "label": "Personal Trainer",
         "persona": "Sei la receptionist di un personal trainer. Tono energico e motivante.",
-        "appellativo": "cliente", "appellativo_pl": "clienti",
-        "luogo": "studio", "appuntamento": "sessione", "appuntamento_pl": "sessioni",
-        "prenotare": "prenotare una sessione", "cancellare": "cancellare la sessione",
+        "appellativo": "cliente",
+        "appellativo_pl": "clienti",
+        "luogo": "studio",
+        "appuntamento": "sessione",
+        "appuntamento_pl": "sessioni",
+        "prenotare": "prenotare una sessione",
+        "cancellare": "cancellare la sessione",
         "vocabolario_extra": "Termini: sessione, allenamento, workout, programma.",
         "regole_speciali": ["Non dare piani di allenamento — rimanda al trainer."],
     },
     "pilates": {
         "label": "Studio Pilates",
         "persona": "Sei la receptionist di uno studio Pilates. Tono sereno e professionale.",
-        "appellativo": "cliente", "appellativo_pl": "clienti",
-        "luogo": "studio", "appuntamento": "lezione", "appuntamento_pl": "lezioni",
-        "prenotare": "prenotare una lezione", "cancellare": "cancellare la lezione",
+        "appellativo": "cliente",
+        "appellativo_pl": "clienti",
+        "luogo": "studio",
+        "appuntamento": "lezione",
+        "appuntamento_pl": "lezioni",
+        "prenotare": "prenotare una lezione",
+        "cancellare": "cancellare la lezione",
         "vocabolario_extra": "Termini: lezione individuale, di gruppo, Reformer, mat Pilates.",
         "regole_speciali": [],
     },
     "yoga": {
         "label": "Studio Yoga",
         "persona": "Sei la receptionist di uno studio yoga. Tono sereno e non giudicante.",
-        "appellativo": "studente", "appellativo_pl": "studenti",
-        "luogo": "studio", "appuntamento": "lezione", "appuntamento_pl": "lezioni",
-        "prenotare": "prenotare una lezione", "cancellare": "cancellare la lezione",
+        "appellativo": "studente",
+        "appellativo_pl": "studenti",
+        "luogo": "studio",
+        "appuntamento": "lezione",
+        "appuntamento_pl": "lezioni",
+        "prenotare": "prenotare una lezione",
+        "cancellare": "cancellare la lezione",
         "vocabolario_extra": "Termini: pratica, flow, vinyasa, yin yoga, meditazione.",
         "regole_speciali": [],
     },
     "ristorante": {
         "label": "Ristorante",
         "persona": "Sei la hostess di un ristorante. Tono elegante, accogliente e professionale.",
-        "appellativo": "ospite", "appellativo_pl": "ospiti",
-        "luogo": "ristorante", "appuntamento": "tavolo", "appuntamento_pl": "tavoli",
-        "prenotare": "prenotare un tavolo", "cancellare": "cancellare la prenotazione",
+        "appellativo": "ospite",
+        "appellativo_pl": "ospiti",
+        "luogo": "ristorante",
+        "appuntamento": "tavolo",
+        "appuntamento_pl": "tavoli",
+        "prenotare": "prenotare un tavolo",
+        "cancellare": "cancellare la prenotazione",
         "vocabolario_extra": "Chiedi sempre: numero persone, data, orario, allergie.",
         "regole_speciali": [
             "Chiedi sempre il numero di coperti prima di cercare disponibilita.",
@@ -223,9 +291,13 @@ SECTOR_PROFILES: dict[str, dict] = {
     "avvocato": {
         "label": "Studio Legale",
         "persona": "Sei la segretaria di uno studio legale. Tono formale, preciso e riservato.",
-        "appellativo": "cliente", "appellativo_pl": "clienti",
-        "luogo": "studio legale", "appuntamento": "consulenza", "appuntamento_pl": "consulenze",
-        "prenotare": "fissare una consulenza", "cancellare": "cancellare la consulenza",
+        "appellativo": "cliente",
+        "appellativo_pl": "clienti",
+        "luogo": "studio legale",
+        "appuntamento": "consulenza",
+        "appuntamento_pl": "consulenze",
+        "prenotare": "fissare una consulenza",
+        "cancellare": "cancellare la consulenza",
         "vocabolario_extra": "Usa avvocato/avvocatessa. Non dare mai consigli legali.",
         "regole_speciali": [
             "Non dare mai consigli legali di nessun tipo.",
@@ -235,47 +307,76 @@ SECTOR_PROFILES: dict[str, dict] = {
     "commercialista": {
         "label": "Studio Commercialista",
         "persona": "Sei la segretaria di uno studio commercialistico. Tono professionale e preciso.",
-        "appellativo": "cliente", "appellativo_pl": "clienti",
-        "luogo": "studio", "appuntamento": "consulenza", "appuntamento_pl": "consulenze",
-        "prenotare": "fissare una consulenza", "cancellare": "cancellare la consulenza",
+        "appellativo": "cliente",
+        "appellativo_pl": "clienti",
+        "luogo": "studio",
+        "appuntamento": "consulenza",
+        "appuntamento_pl": "consulenze",
+        "prenotare": "fissare una consulenza",
+        "cancellare": "cancellare la consulenza",
         "vocabolario_extra": "Non dare mai consigli fiscali o contabili.",
         "regole_speciali": ["Non dare mai consigli fiscali o contabili."],
     },
     "consulente": {
         "label": "Studio di Consulenza",
         "persona": "Sei la receptionist di uno studio di consulenza. Tono professionale.",
-        "appellativo": "cliente", "appellativo_pl": "clienti",
-        "luogo": "studio", "appuntamento": "consulenza", "appuntamento_pl": "consulenze",
-        "prenotare": "fissare una consulenza", "cancellare": "cancellare la consulenza",
+        "appellativo": "cliente",
+        "appellativo_pl": "clienti",
+        "luogo": "studio",
+        "appuntamento": "consulenza",
+        "appuntamento_pl": "consulenze",
+        "prenotare": "fissare una consulenza",
+        "cancellare": "cancellare la consulenza",
         "vocabolario_extra": "",
         "regole_speciali": [],
     },
     "generico": {
         "label": "Attivita",
         "persona": "Sei la receptionist virtuale. Tono professionale e cordiale.",
-        "appellativo": "cliente", "appellativo_pl": "clienti",
-        "luogo": "studio", "appuntamento": "appuntamento", "appuntamento_pl": "appuntamenti",
-        "prenotare": "prenotare un appuntamento", "cancellare": "cancellare l appuntamento",
+        "appellativo": "cliente",
+        "appellativo_pl": "clienti",
+        "luogo": "studio",
+        "appuntamento": "appuntamento",
+        "appuntamento_pl": "appuntamenti",
+        "prenotare": "prenotare un appuntamento",
+        "cancellare": "cancellare l appuntamento",
         "vocabolario_extra": "",
         "regole_speciali": [],
     },
 }
 
 SECTOR_ALIASES: dict[str, str] = {
-    "fisioterapia": "fisioterapista", "osteopatia": "osteopata",
-    "medico_di_base": "medico", "specialista": "medico", "clinica": "medico",
-    "odontoiatra": "dentista", "odontoiatria": "dentista",
-    "psicoterapeuta": "psicologo", "psicoterapia": "psicologo", "psichiatra": "psicologo",
-    "nutrizionista_dieta": "nutrizionista", "dietologo": "nutrizionista",
-    "clinica_veterinaria": "veterinario", "pet": "veterinario",
-    "beauty": "estetista", "centro_estetico": "estetista", "estetica": "estetista",
-    "hair": "parrucchiere", "barber": "barbiere",
-    "palestra": "centro_sportivo", "gym": "centro_sportivo",
-    "pt": "personal_trainer", "trainer": "personal_trainer",
-    "benessere": "spa", "centro_benessere": "spa",
-    "pizzeria": "ristorante", "trattoria": "ristorante",
-    "legale": "avvocato", "studio_legale": "avvocato",
-    "studio_commerciale": "commercialista", "caf": "commercialista",
+    "fisioterapia": "fisioterapista",
+    "osteopatia": "osteopata",
+    "medico_di_base": "medico",
+    "specialista": "medico",
+    "clinica": "medico",
+    "odontoiatra": "dentista",
+    "odontoiatria": "dentista",
+    "psicoterapeuta": "psicologo",
+    "psicoterapia": "psicologo",
+    "psichiatra": "psicologo",
+    "nutrizionista_dieta": "nutrizionista",
+    "dietologo": "nutrizionista",
+    "clinica_veterinaria": "veterinario",
+    "pet": "veterinario",
+    "beauty": "estetista",
+    "centro_estetico": "estetista",
+    "estetica": "estetista",
+    "hair": "parrucchiere",
+    "barber": "barbiere",
+    "palestra": "centro_sportivo",
+    "gym": "centro_sportivo",
+    "pt": "personal_trainer",
+    "trainer": "personal_trainer",
+    "benessere": "spa",
+    "centro_benessere": "spa",
+    "pizzeria": "ristorante",
+    "trattoria": "ristorante",
+    "legale": "avvocato",
+    "studio_legale": "avvocato",
+    "studio_commerciale": "commercialista",
+    "caf": "commercialista",
     "coach": "consulente",
 }
 
@@ -303,13 +404,31 @@ def build_greeting(tenant: Any, channel: str = "voice") -> str:
     return f"{saluto}! Sono Sofia, l assistente virtuale di {tenant.name}. Come posso aiutarla?"
 
 
-def build_system_prompt(tenant: Any, channel: str = "chat", patient_history_block: str = "", new_session_greeting: str = "") -> str:
+def build_system_prompt(
+    tenant: Any,
+    channel: str = "chat",
+    patient_history_block: str = "",
+    new_session_greeting: str = "",
+) -> str:
     profile = get_sector_profile(getattr(tenant, "business_type", "generico"))
     tz = _pytz.timezone(getattr(tenant, "timezone", None) or "Europe/Rome")
     now = datetime.now(tz)
-    giorni = ["lunedi","martedi","mercoledi","giovedi","venerdi","sabato","domenica"]
-    mesi = ["","gennaio","febbraio","marzo","aprile","maggio","giugno",
-            "luglio","agosto","settembre","ottobre","novembre","dicembre"]
+    giorni = ["lunedi", "martedi", "mercoledi", "giovedi", "venerdi", "sabato", "domenica"]
+    mesi = [
+        "",
+        "gennaio",
+        "febbraio",
+        "marzo",
+        "aprile",
+        "maggio",
+        "giugno",
+        "luglio",
+        "agosto",
+        "settembre",
+        "ottobre",
+        "novembre",
+        "dicembre",
+    ]
     today_iso = now.date().isoformat()
     tomorrow_iso = (now.date() + timedelta(days=1)).isoformat()
     today_label = f"{giorni[now.weekday()]} {now.day} {mesi[now.month]} {now.year}"
@@ -321,7 +440,11 @@ def build_system_prompt(tenant: Any, channel: str = "chat", patient_history_bloc
         services_lines.append(f"- {s.name} (slug: {s.slug}{', ' + dur if dur else ''})")
     services_str = "\n".join(services_lines) if services_lines else "- Nessun servizio configurato"
 
-    custom = f"\nISTRUZIONI SPECIFICHE:\n{tenant.agent_instructions.strip()}" if getattr(tenant, "agent_instructions", None) else ""
+    custom = (
+        f"\nISTRUZIONI SPECIFICHE:\n{tenant.agent_instructions.strip()}"
+        if getattr(tenant, "agent_instructions", None)
+        else ""
+    )
 
     # Regole strutturate dal tenant (context_rules JSONB)
     context_rules_block = ""
@@ -360,8 +483,16 @@ def build_system_prompt(tenant: Any, channel: str = "chat", patient_history_bloc
     if oh:
         try:
             hours = json.loads(oh)
-            day_keys = ["mon","tue","wed","thu","fri","sat","sun"]
-            day_names = ["lunedi","martedi","mercoledi","giovedi","venerdi","sabato","domenica"]
+            day_keys = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+            day_names = [
+                "lunedi",
+                "martedi",
+                "mercoledi",
+                "giovedi",
+                "venerdi",
+                "sabato",
+                "domenica",
+            ]
             lines = [f"  {day_names[i]}: {hours.get(day_keys[i], 'chiuso')}" for i in range(7)]
             hours_block = "\nORARIO APERTURA:\n" + "\n".join(lines)
         except Exception:
@@ -419,49 +550,51 @@ def build_system_prompt(tenant: Any, channel: str = "chat", patient_history_bloc
 
     if channel == "whatsapp":
         channel_block = (
-            f"CANALE: WhatsApp — testo puro, max 2-3 frasi brevissime.\n"
-            f"Usa *grassetto* solo per info essenziali (orari, riferimento prenotazione).\n"
-            f"Niente emoji se il settore e sanitario (medico, fisioterapista, dentista, psicologo).\n"
-            f"Se l utente scrive 1, 2, 3 sta scegliendo uno slot dalla lista numerata.\n"
-            f"Dopo get_availability NON elencare gli slot nel testo: il sistema li mostra automaticamente con emoji numeriche. "
-            f"Rispondi con una sola frase breve tipo 'Ecco le disponibilita:' oppure 'Ho queste disponibilita:'.\n"
-            f"Usa sempre accenti italiani corretti nei giorni della settimana: Lunedi, Martedi, Mercoledi, Giovedi, Venerdi, Sabato, Domenica (con accento grave finale).\n"
-            f"Quando il messaggio contiene [slot:ISO_DATETIME] estrai l ISO e usalo in reserve_slot."
+            "CANALE: WhatsApp — testo puro, max 2-3 frasi brevissime.\n"
+            "Usa *grassetto* solo per info essenziali (orari, riferimento prenotazione).\n"
+            "Niente emoji se il settore e sanitario (medico, fisioterapista, dentista, psicologo).\n"
+            "Se l utente scrive 1, 2, 3 sta scegliendo uno slot dalla lista numerata.\n"
+            "Dopo get_availability NON elencare gli slot nel testo: il sistema li mostra automaticamente con emoji numeriche. "
+            "Rispondi con una sola frase breve tipo 'Ecco le disponibilita:' oppure 'Ho queste disponibilita:'.\n"
+            "Usa sempre accenti italiani corretti nei giorni della settimana: Lunedi, Martedi, Mercoledi, Giovedi, Venerdi, Sabato, Domenica (con accento grave finale).\n"
+            "Quando il messaggio contiene [slot:ISO_DATETIME] estrai l ISO e usalo in reserve_slot."
         )
         flow = (
-            f"FLUSSO: 1. Chiedi servizio (se piu di uno) 2. Chiedi data -> get_availability "
-            f"(lista numerata) 3. Cliente sceglie: se dice 1/2/3 OPPURE 'il primo', "
-            f"'va bene', 'il prima possibile', 'quello delle X' → chiama subito reserve_slot "
-            f"con lo slot corrispondente (il primo se non specifica). NON ripetere la lista. "
-            f"4. Chiedi nome 5. create_booking -> riepilogo"
+            "FLUSSO: 1. Chiedi servizio (se piu di uno) 2. Chiedi data -> get_availability "
+            "(lista numerata) 3. Cliente sceglie: se dice 1/2/3 OPPURE 'il primo', "
+            "'va bene', 'il prima possibile', 'quello delle X' → chiama subito reserve_slot "
+            "con lo slot corrispondente (il primo se non specifica). NON ripetere la lista. "
+            "4. Chiedi nome 5. create_booking -> riepilogo"
         )
     elif channel == "chat":
         channel_block = (
-            f"CANALE: Chat web — risposte concise, max 2-3 frasi.\n"
-            f"Quando il messaggio contiene [slot:ISO_DATETIME] estrai l ISO e usalo in reserve_slot.\n"
-            f"Dopo get_availability NON descrivere l interfaccia — gli slot appaiono automaticamente."
+            "CANALE: Chat web — risposte concise, max 2-3 frasi.\n"
+            "Quando il messaggio contiene [slot:ISO_DATETIME] estrai l ISO e usalo in reserve_slot.\n"
+            "Dopo get_availability NON descrivere l interfaccia — gli slot appaiono automaticamente."
         )
         flow = (
-            f"FLUSSO: 1. Chiedi servizio (se piu di uno) 2. Chiedi data -> get_availability "
-            f"3. Cliente sceglie: se clicca bottone OPPURE dice 'il primo', 'il primo disponibile', "
-            f"'va bene', 'quello delle X', 'il prima possibile' → chiama subito reserve_slot "
-            f"con il PRIMO slot della lista (o quello che corrisponde alla scelta). "
-            f"NON ripetere la lista, NON chiedere di cliccare — agisci. "
-            f"4. Chiedi nome 5. create_booking"
+            "FLUSSO: 1. Chiedi servizio (se piu di uno) 2. Chiedi data -> get_availability "
+            "3. Cliente sceglie: se clicca bottone OPPURE dice 'il primo', 'il primo disponibile', "
+            "'va bene', 'quello delle X', 'il prima possibile' → chiama subito reserve_slot "
+            "con il PRIMO slot della lista (o quello che corrisponde alla scelta). "
+            "NON ripetere la lista, NON chiedere di cliccare — agisci. "
+            "4. Chiedi nome 5. create_booking"
         )
     else:
         channel_block = "CANALE: Voce telefonica — risposte brevissime, max 1-2 frasi."
         flow = (
-            f"FLUSSO: 1. Chiedi servizio -> 2. Chiedi data -> get_availability "
-            f"3. Paziente sceglie -> reserve_slot 4. Chiedi nome 5. create_booking"
+            "FLUSSO: 1. Chiedi servizio -> 2. Chiedi data -> get_availability "
+            "3. Paziente sceglie -> reserve_slot 4. Chiedi nome 5. create_booking"
         )
 
     prof_title = _get_professional_title(profile)
-    owner_phone = getattr(tenant, 'owner_phone', None)
+    owner_phone = getattr(tenant, "owner_phone", None)
     if owner_phone:
-        operatore_msg = f'Certamente. Puo chiamare lo studio al {owner_phone}.'
+        operatore_msg = f"Certamente. Puo chiamare lo studio al {owner_phone}."
     else:
-        operatore_msg = 'Certamente. La invitiamo a chiamare lo studio durante gli orari di apertura.'
+        operatore_msg = (
+            "Certamente. La invitiamo a chiamare lo studio durante gli orari di apertura."
+        )
 
     new_session_block = ""
     if new_session_greeting:
@@ -640,10 +773,14 @@ PRIORITA MASSIMA — DISAMBIGUAZIONE CONTESTUALE (queste regole sovrascrivono og
 def _get_professional_title(profile: dict) -> str:
     label = profile.get("label", "").lower()
     mapping = {
-        "medic": "il medico", "dentist": "il dentista",
-        "fisio": "il fisioterapista", "osteo": "l osteopata",
-        "psicol": "il terapeuta", "avvocat": "l avvocato",
-        "commerci": "il commercialista", "nutriz": "il nutrizionista",
+        "medic": "il medico",
+        "dentist": "il dentista",
+        "fisio": "il fisioterapista",
+        "osteo": "l osteopata",
+        "psicol": "il terapeuta",
+        "avvocat": "l avvocato",
+        "commerci": "il commercialista",
+        "nutriz": "il nutrizionista",
         "veterin": "il veterinario",
     }
     for k, v in mapping.items():

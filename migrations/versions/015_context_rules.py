@@ -22,8 +22,8 @@ Distinto da agent_instructions (testo libero): context_rules e strutturato
 e permette all admin panel di editare singole voci.
 """
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
 revision = "015_context_rules"
@@ -36,7 +36,9 @@ def upgrade() -> None:
     op.add_column(
         "clients",
         sa.Column(
-            "context_rules", JSONB(), nullable=True,
+            "context_rules",
+            JSONB(),
+            nullable=True,
             comment="Regole operative strutturate del tenant (vincoli, note, FAQ)",
         ),
     )
@@ -44,8 +46,10 @@ def upgrade() -> None:
     op.add_column(
         "clients",
         sa.Column(
-            "feature_patient_recognition", sa.Boolean(),
-            nullable=False, server_default=sa.text("true"),
+            "feature_patient_recognition",
+            sa.Boolean(),
+            nullable=False,
+            server_default=sa.text("true"),
             comment="Riconoscimento pazienti ricorrenti via telefono",
         ),
     )

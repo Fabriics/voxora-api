@@ -22,25 +22,23 @@ from __future__ import annotations
 
 import hmac
 import time
-import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+# ── Module-level imports (cached, not re-imported per function call) ──────
+import pytz as _pytz
+from dateutil import parser as _dtparser
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 
 from app.core.config import settings
 from app.core.logging import get_logger
-from app.core.security import get_raw_body, verify_retell_signature
+from app.core.security import get_raw_body
 from app.db import get_session
-from app.models.tenant import Booking, Reservation, Service
+from app.models.tenant import Booking, Reservation
 from app.services import scheduler as _scheduler
 from app.services.tenant import TenantNotFoundError, TenantWithServices, get_tenant
-
-# ── Module-level imports (cached, not re-imported per function call) ──────
-import pytz as _pytz
-from dateutil import parser as _dtparser
 
 logger = get_logger(__name__)
 router = APIRouter(tags=["retell"])
@@ -48,9 +46,10 @@ router = APIRouter(tags=["retell"])
 
 # ── Models ────────────────────────────────────────────────────────────────────
 
+
 class RetellCall(BaseModel):
     call_id: str
-    to_number: str | None = None       # present for phone calls, absent for web_call
+    to_number: str | None = None  # present for phone calls, absent for web_call
     from_number: str | None = None
     agent_id: str | None = None
     retell_llm_dynamic_variables: dict[str, Any] = Field(default_factory=dict)
@@ -63,7 +62,7 @@ class RetellCall(BaseModel):
 
 class RetellToolRequest(BaseModel):
     name: str
-    args: dict[str, Any] = Field(default_factory=dict)   # Retell sends "args" not "arguments"
+    args: dict[str, Any] = Field(default_factory=dict)  # Retell sends "args" not "arguments"
     call: RetellCall
 
     @property
@@ -77,6 +76,7 @@ class RetellToolResponse(BaseModel):
 
 
 # ── Auth dependency ───────────────────────────────────────────────────────────
+
 
 async def verify_retell_webhook(
     request: Request,
@@ -112,6 +112,7 @@ async def verify_retell_webhook(
         raise HTTPException(status_code=401, detail="Missing X-Retell-Signature header")
     try:
         from retell import Retell
+
         client = Retell(api_key=settings.retell_webhook_secret)
         valid = client.verify(
             raw_body.decode("utf-8"),
@@ -122,7 +123,9 @@ async def verify_retell_webhook(
             raise HTTPException(status_code=401, detail="Invalid Retell signature")
     except ImportError:
         # Fallback: manual HMAC if SDK not installed
-        import hashlib, hmac as _hmac
+        import hashlib
+        import hmac as _hmac
+
         expected = _hmac.new(
             settings.retell_webhook_secret.encode("utf-8"),
             raw_body,
@@ -133,6 +136,7 @@ async def verify_retell_webhook(
 
 
 # ── Main endpoint ─────────────────────────────────────────────────────────────
+
 
 @router.post(
     "/retell/tool",
@@ -150,11 +154,17 @@ async def handle_tool_call(
     # Web test calls from Retell dashboard don't have to_number — use TEST_TO_NUMBER from .env
     to_number = req.call.to_number or settings.test_to_number
     if not to_number:
-        logger.warning("tenant_not_found", tool=req.name, reason="no to_number and no TEST_TO_NUMBER configured")
-        return RetellToolResponse(result=(
-            "Configurazione mancante: numero di telefono non disponibile. "
-            "Impostare TEST_TO_NUMBER nel file .env per i test via web."
-        ))
+        logger.warning(
+            "tenant_not_found",
+            tool=req.name,
+            reason="no to_number and no TEST_TO_NUMBER configured",
+        )
+        return RetellToolResponse(
+            result=(
+                "Configurazione mancante: numero di telefono non disponibile. "
+                "Impostare TEST_TO_NUMBER nel file .env per i test via web."
+            )
+        )
     try:
         tenant = await get_tenant(to_number=to_number)
     except TenantNotFoundError:
@@ -172,7 +182,9 @@ async def handle_tool_call(
     try:
         result = await _dispatch(req, tenant)
     except Exception as exc:
-        logger.error("tool_call_unhandled", tool=req.name, tenant_id=str(tenant.id), error=repr(exc))
+        logger.error(
+            "tool_call_unhandled", tool=req.name, tenant_id=str(tenant.id), error=repr(exc)
+        )
         result = RetellToolResponse(
             result=(
                 "Mi dispiace, si è verificato un problema tecnico. "
@@ -210,6 +222,7 @@ async def _dispatch(req: RetellToolRequest, tenant: TenantWithServices) -> Retel
 
 # ── Tool handlers ─────────────────────────────────────────────────────────────
 
+
 async def _handle_get_greeting(
     req: RetellToolRequest, tenant: TenantWithServices
 ) -> RetellToolResponse:
@@ -228,9 +241,12 @@ async def _handle_get_greeting(
     if template and template.strip():
         greeting = template.replace("{saluto}", saluto).replace("{nome}", tenant.name)
     else:
-        greeting = f"{saluto}, sono Sofia, l'assistente virtuale di {tenant.name}. Come posso aiutarla?"
+        greeting = (
+            f"{saluto}, sono Sofia, l'assistente virtuale di {tenant.name}. Come posso aiutarla?"
+        )
 
     return RetellToolResponse(result=greeting)
+
 
 async def _handle_get_patient_context(
     req: RetellToolRequest, tenant: TenantWithServices
@@ -253,6 +269,7 @@ async def _handle_get_patient_context(
 
     try:
         from app.services.patient_history import lookup_patient_by_phone
+
         history = await lookup_patient_by_phone(tenant.id, phone)
     except Exception as exc:
         logger.error("patient_context_lookup_failed", error=repr(exc))
@@ -270,15 +287,14 @@ async def _handle_get_patient_context(
         parts.append(f"ultimo_servizio={history.last_service_name}")
     if history.has_upcoming and history.upcoming_date:
         import pytz
+
         tz = pytz.timezone(tenant.timezone or "Europe/Rome")
         local = history.upcoming_date.astimezone(tz)
-        giorni = ["lunedi","martedi","mercoledi","giovedi","venerdi","sabato","domenica"]
+        giorni = ["lunedi", "martedi", "mercoledi", "giovedi", "venerdi", "sabato", "domenica"]
         when = f"{giorni[local.weekday()]}_{local.day}_alle_{local.strftime('%H%M')}"
         parts.append(f"upcoming={when}")
 
     return RetellToolResponse(result=":".join(parts) + ":")
-
-
 
 
 async def _handle_get_client_config(tenant: TenantWithServices) -> RetellToolResponse:
@@ -290,19 +306,35 @@ async def _handle_get_client_config(tenant: TenantWithServices) -> RetellToolRes
     3. Opening hours — LLM warns if patient tries to book outside working hours
     4. Business-type tone and custom instructions
     """
-    from datetime import timedelta
     import json as _json
+    from datetime import timedelta
+
     tz = _pytz.timezone(tenant.timezone or "Europe/Rome")
     now_local = datetime.now(tz)
     today = now_local.date()
     tomorrow = today + timedelta(days=1)
-    giorni = ["lunedì","martedì","mercoledì","giovedì","venerdì","sabato","domenica"]
-    mesi = ["","gennaio","febbraio","marzo","aprile","maggio","giugno",
-            "luglio","agosto","settembre","ottobre","novembre","dicembre"]
+    giorni = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"]
+    mesi = [
+        "",
+        "gennaio",
+        "febbraio",
+        "marzo",
+        "aprile",
+        "maggio",
+        "giugno",
+        "luglio",
+        "agosto",
+        "settembre",
+        "ottobre",
+        "novembre",
+        "dicembre",
+    ]
     today_iso = today.isoformat()
     tomorrow_iso = tomorrow.isoformat()
     today_it = f"{giorni[today.weekday()]} {today.day} {mesi[today.month]} {today.year}"
-    tomorrow_it = f"{giorni[tomorrow.weekday()]} {tomorrow.day} {mesi[tomorrow.month]} {tomorrow.year}"
+    tomorrow_it = (
+        f"{giorni[tomorrow.weekday()]} {tomorrow.day} {mesi[tomorrow.month]} {tomorrow.year}"
+    )
     current_time_it = now_local.strftime("%H:%M")
 
     # Multi-service: list all active services with slug for LLM tool calls
@@ -312,35 +344,35 @@ async def _handle_get_client_config(tenant: TenantWithServices) -> RetellToolRes
     # Detailed list for multi-service selection
     if len(active_services) > 1:
         services_detail = "; ".join(
-            f"{s.name} (slug: {s.slug}, durata: {s.duration_min} min)"
-            for s in active_services
+            f"{s.name} (slug: {s.slug}, durata: {s.duration_min} min)" for s in active_services
         )
     else:
         services_detail = services_text
     # Business type tone
     business_context = {
-        "medico":       "Tono professionale e rassicurante. Chiama 'paziente'. Usa 'visita', 'studio medico'.",
-        "dentista":     "Tono professionale. Chiama 'paziente'. Usa 'visita', 'studio dentistico'.",
-        "estetista":    "Tono cordiale e caldo. Chiama 'cliente'. Usa 'trattamento', 'centro estetico'.",
+        "medico": "Tono professionale e rassicurante. Chiama 'paziente'. Usa 'visita', 'studio medico'.",
+        "dentista": "Tono professionale. Chiama 'paziente'. Usa 'visita', 'studio dentistico'.",
+        "estetista": "Tono cordiale e caldo. Chiama 'cliente'. Usa 'trattamento', 'centro estetico'.",
         "parrucchiere": "Tono amichevole. Chiama 'cliente'. Usa 'appuntamento', 'salone'.",
-        "terme":        "Tono elegante e rilassante. Chiama 'ospite'. Usa 'trattamento', 'benessere'.",
-        "ristorante":   "Tono elegante e accogliente. Chiama 'ospite'. Usa 'tavolo', 'cena'.",
-        "avvocato":     "Tono formale. Chiama 'cliente'. Usa 'consulenza', 'studio legale'.",
-        "generico":     "Tono professionale e cordiale. Chiama 'cliente'.",
+        "terme": "Tono elegante e rilassante. Chiama 'ospite'. Usa 'trattamento', 'benessere'.",
+        "ristorante": "Tono elegante e accogliente. Chiama 'ospite'. Usa 'tavolo', 'cena'.",
+        "avvocato": "Tono formale. Chiama 'cliente'. Usa 'consulenza', 'studio legale'.",
+        "generico": "Tono professionale e cordiale. Chiama 'cliente'.",
     }
     tone = business_context.get(tenant.business_type, business_context["generico"])
-    custom = f" ISTRUZIONI SPECIFICHE: {tenant.agent_instructions}" if tenant.agent_instructions else ""
+    custom = (
+        f" ISTRUZIONI SPECIFICHE: {tenant.agent_instructions}" if tenant.agent_instructions else ""
+    )
 
     # Opening hours
     hours_info = ""
     if tenant.opening_hours:
         try:
             hours = _json.loads(tenant.opening_hours)
-            day_keys = ["mon","tue","wed","thu","fri","sat","sun"]
-            day_names_it = ["lun","mar","mer","gio","ven","sab","dom"]
+            day_keys = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+            day_names_it = ["lun", "mar", "mer", "gio", "ven", "sab", "dom"]
             hours_list = [
-                f"{day_names_it[i]}: {hours.get(day_keys[i], 'chiuso')}"
-                for i in range(7)
+                f"{day_names_it[i]}: {hours.get(day_keys[i], 'chiuso')}" for i in range(7)
             ]
             hours_info = (
                 f" ORARI DI APERTURA: {', '.join(hours_list)}. "
@@ -364,27 +396,38 @@ async def _handle_get_client_config(tenant: TenantWithServices) -> RetellToolRes
     # ── Calcola stato apertura e numero trasferimento ────────────────────
     try:
         from app.services.schedule import is_channel_active
+
         voice_start = getattr(tenant, "sofia_voice_start", None) or "09:00"
-        voice_end   = getattr(tenant, "sofia_voice_end",   None) or "18:00"
-        voice_days  = getattr(tenant, "sofia_voice_days",  None) or "mon-fri"
+        voice_end = getattr(tenant, "sofia_voice_end", None) or "18:00"
+        voice_days = getattr(tenant, "sofia_voice_days", None) or "mon-fri"
         is_open = is_channel_active(
-            start=voice_start, end=voice_end,
-            days=voice_days, timezone_str=tenant.timezone or "Europe/Rome"
+            start=voice_start,
+            end=voice_end,
+            days=voice_days,
+            timezone_str=tenant.timezone or "Europe/Rome",
         )
         days_it_map = {
-            "mon-fri": "dal lunedì al venerdì", "mon-sat": "dal lunedì al sabato",
-            "weekends": "sabato e domenica", "everyday": "tutti i giorni",
+            "mon-fri": "dal lunedì al venerdì",
+            "mon-sat": "dal lunedì al sabato",
+            "weekends": "sabato e domenica",
+            "everyday": "tutti i giorni",
         }
         days_label = days_it_map.get(voice_days.lower(), "nei giorni previsti")
-        transfer_number = getattr(tenant, "owner_phone", "") or getattr(tenant, "to_number", "") or ""
+        transfer_number = (
+            getattr(tenant, "owner_phone", "") or getattr(tenant, "to_number", "") or ""
+        )
         closed_msg = (
-            f" STUDIO CHIUSO: Se il paziente chiede di parlare con qualcuno o vuole un operatore, "
-            f"di' esattamente: 'Mi dispiace, lo studio è chiuso in questo momento. "
-            f"Può richiamare {days_label} dalle {voice_start} alle {voice_end}.' "
-            f"Non tentare il trasferimento."
-        ) if not is_open else (
-            f" TRASFERIMENTO: Se il paziente vuole assolutamente parlare con un operatore, "
-            f"usa il numero {transfer_number}."
+            (
+                f" STUDIO CHIUSO: Se il paziente chiede di parlare con qualcuno o vuole un operatore, "
+                f"di' esattamente: 'Mi dispiace, lo studio è chiuso in questo momento. "
+                f"Può richiamare {days_label} dalle {voice_start} alle {voice_end}.' "
+                f"Non tentare il trasferimento."
+            )
+            if not is_open
+            else (
+                f" TRASFERIMENTO: Se il paziente vuole assolutamente parlare con un operatore, "
+                f"usa il numero {transfer_number}."
+            )
         )
     except Exception:
         is_open = True
@@ -417,19 +460,23 @@ async def _handle_get_availability(
     service_slug: str = req.arguments.get("service_slug", "")
 
     if not start_date:
-        return RetellToolResponse(result="Per cercare la disponibilità ho bisogno di una data. Quando preferisce?")
+        return RetellToolResponse(
+            result="Per cercare la disponibilità ho bisogno di una data. Quando preferisce?"
+        )
 
     # Validate date format — must be strictly YYYY-MM-DD
     # Note: dateutil.parse is intentionally NOT used here because it accepts
     # any format (e.g. "31/03/2026"), which would pass validation but then
     # fail when sent to Cal.com which requires YYYY-MM-DD.
     import re as _re
+
     if not _re.match(r"^\d{4}-\d{2}-\d{2}$", start_date):
         return RetellToolResponse(
             result="Non ho capito la data. Può ripetere nel formato giorno/mese/anno? Ad esempio: 31 marzo 2026."
         )
     try:
         from datetime import date as _date
+
         _date.fromisoformat(start_date)
     except ValueError:
         return RetellToolResponse(
@@ -441,15 +488,18 @@ async def _handle_get_availability(
         if service_slug:
             return RetellToolResponse(
                 result=f"Non ho trovato il servizio '{service_slug}'. Quali servizi desidera? "
-                       f"Servizi disponibili: {', '.join(s.name for s in tenant.services if s.is_active)}."
+                f"Servizi disponibili: {', '.join(s.name for s in tenant.services if s.is_active)}."
             )
-        return RetellToolResponse(result="Non ci sono servizi disponibili al momento. Può riprovare più tardi?")
+        return RetellToolResponse(
+            result="Non ci sono servizi disponibili al momento. Può riprovare più tardi?"
+        )
 
     # Internal scheduler — no Cal.com
     from datetime import date as _date
+
     try:
         date_from = _date.fromisoformat(start_date)
-        date_to   = _date.fromisoformat(end_date) if end_date else date_from
+        date_to = _date.fromisoformat(end_date) if end_date else date_from
     except ValueError:
         return RetellToolResponse(result="La data indicata non è valida. Può ripetere?")
 
@@ -468,7 +518,9 @@ async def _handle_get_availability(
         )
 
     formatted = _format_slots_for_voice(slots[:5])
-    return RetellToolResponse(result=f"Ho trovato questi appuntamenti disponibili per {service.name}: {formatted}.")
+    return RetellToolResponse(
+        result=f"Ho trovato questi appuntamenti disponibili per {service.name}: {formatted}."
+    )
 
 
 async def _handle_reserve_slot(
@@ -489,6 +541,7 @@ async def _handle_reserve_slot(
     # Validate slot_start format — must be a parseable datetime
     try:
         from dateutil import parser as dtparser
+
         dtparser.parse(slot_start)
     except Exception:
         return RetellToolResponse(
@@ -500,7 +553,7 @@ async def _handle_reserve_slot(
         if service_slug:
             return RetellToolResponse(
                 result=f"Non ho trovato il servizio '{service_slug}'. "
-                       f"Servizi disponibili: {', '.join(s.name for s in tenant.services if s.is_active)}."
+                f"Servizi disponibili: {', '.join(s.name for s in tenant.services if s.is_active)}."
             )
         return RetellToolResponse(result="Nessun servizio disponibile. Può riprovare più tardi?")
 
@@ -511,7 +564,7 @@ async def _handle_reserve_slot(
         if start_dt.tzinfo is None:
             tz = _pytz.timezone(tenant.timezone or "Europe/Rome")
             start_dt = tz.localize(start_dt)
-        start_dt_utc = start_dt.astimezone(timezone.utc)
+        start_dt_utc = start_dt.astimezone(UTC)
     except Exception:
         return RetellToolResponse(
             result="Non ho capito l'orario. Può ripetere indicando data e ora? Ad esempio: 31 marzo alle 9."
@@ -551,7 +604,9 @@ async def _handle_reserve_slot(
     # 3. Persist Reservation in DB — Fix C3: TOCTOU-safe via pg_advisory_xact_lock.
     import hashlib as _hashlib
     import uuid as _uuid_mod
-    from sqlalchemy import and_ as _and_, text as _text
+
+    from sqlalchemy import and_ as _and_
+    from sqlalchemy import text as _text
 
     _lock_key = int.from_bytes(
         _hashlib.sha256(f"{tenant.id}:{start_dt_utc.isoformat()}".encode()).digest()[:8],
@@ -560,35 +615,45 @@ async def _handle_reserve_slot(
     )
 
     async with get_session(tenant_id=tenant.id) as session:
-        await session.execute(
-            _text("SELECT pg_advisory_xact_lock(:k)"), {"k": _lock_key}
-        )
+        await session.execute(_text("SELECT pg_advisory_xact_lock(:k)"), {"k": _lock_key})
 
         # Authoritative re-check inside the lock.
-        _now_utc = datetime.now(timezone.utc)
-        _booking_conflict = (await session.execute(
-            select(Booking.id).where(_and_(
-                Booking.tenant_id == tenant.id,
-                Booking.status.in_(["confirmed", "reserved", "pending_approval"]),
-                Booking.start_iso_utc < end_dt_utc,
-                Booking.end_iso_utc > start_dt_utc,
-            )).limit(1)
-        )).scalar_one_or_none()
+        _now_utc = datetime.now(UTC)
+        _booking_conflict = (
+            await session.execute(
+                select(Booking.id)
+                .where(
+                    _and_(
+                        Booking.tenant_id == tenant.id,
+                        Booking.status.in_(["confirmed", "reserved", "pending_approval"]),
+                        Booking.start_iso_utc < end_dt_utc,
+                        Booking.end_iso_utc > start_dt_utc,
+                    )
+                )
+                .limit(1)
+            )
+        ).scalar_one_or_none()
         if _booking_conflict is not None:
             return RetellToolResponse(
                 result="Mi dispiace, quello slot non è più disponibile. Vuole che cerchi un altro orario?"
             )
 
-        _resv_conflict = (await session.execute(
-            select(Reservation.id).where(_and_(
-                Reservation.tenant_id == tenant.id,
-                Reservation.status == "active",
-                Reservation.expires_at > _now_utc,
-                Reservation.session_id != session_id,
-                Reservation.start_iso_utc < end_dt_utc,
-                Reservation.end_iso_utc > start_dt_utc,
-            )).limit(1)
-        )).scalar_one_or_none()
+        _resv_conflict = (
+            await session.execute(
+                select(Reservation.id)
+                .where(
+                    _and_(
+                        Reservation.tenant_id == tenant.id,
+                        Reservation.status == "active",
+                        Reservation.expires_at > _now_utc,
+                        Reservation.session_id != session_id,
+                        Reservation.start_iso_utc < end_dt_utc,
+                        Reservation.end_iso_utc > start_dt_utc,
+                    )
+                )
+                .limit(1)
+            )
+        ).scalar_one_or_none()
         if _resv_conflict is not None:
             return RetellToolResponse(
                 result="Mi dispiace, quello slot non è più disponibile. Vuole che cerchi un altro orario?"
@@ -633,6 +698,7 @@ async def _handle_create_booking(
     """
     import secrets
     from datetime import timedelta
+
     patient_name: str = req.arguments.get("patient_name", "")
     patient_phone: str = req.arguments.get("patient_phone", "") or req.call.from_number or ""
     patient_notes: str = req.arguments.get("notes", "")
@@ -670,6 +736,7 @@ async def _handle_create_booking(
     # 3. Internal booking — no Cal.com needed
     # Generate internal booking reference
     import uuid as _uuid_mod
+
     ext_uid = f"VX-{str(_uuid_mod.uuid4())[:8].upper()}"
 
     # 4. Determine initial status based on feature flag
@@ -680,19 +747,20 @@ async def _handle_create_booking(
     # Generate approval token and URLs if needed
     approval_token = secrets.token_urlsafe(32) if needs_approval else None
     approval_expires = (
-        datetime.now(timezone.utc) + timedelta(hours=timeout_hours)
-        if needs_approval else None
+        datetime.now(UTC) + timedelta(hours=timeout_hours) if needs_approval else None
     )
     base_url = settings.api_base_url.rstrip("/")
     approve_url = (
         f"{base_url}/v1/webhook/owner-approval"
         f"?token={approval_token}&action=approve&tid={tenant.id}"
-        if needs_approval else None
+        if needs_approval
+        else None
     )
     reject_url = (
         f"{base_url}/v1/webhook/owner-approval"
         f"?token={approval_token}&action=reject&tid={tenant.id}"
-        if needs_approval else None
+        if needs_approval
+        else None
     )
 
     # 5. Save Booking record + mark Reservation as used.
@@ -725,9 +793,7 @@ async def _handle_create_booking(
             )
             session.add(booking)
             await session.execute(
-                update(Reservation)
-                .where(Reservation.id == db_reservation.id)
-                .values(status="used")
+                update(Reservation).where(Reservation.id == db_reservation.id).values(status="used")
             )
     except _IntegrityError as exc:
         logger.info(
@@ -748,6 +814,7 @@ async def _handle_create_booking(
     # 6. Fire notifications (fire-and-forget — never block the voice call)
     try:
         from app.workers.registry import enqueue_job
+
         if saved_booking is None:
             async with get_session(tenant_id=tenant.id) as session:
                 result = await session.execute(
@@ -819,8 +886,8 @@ async def _handle_join_waitlist(
     - requested_date_from: YYYY-MM-DD — earliest acceptable date
     - requested_date_to: YYYY-MM-DD — latest acceptable date (optional)
     """
-    from datetime import date, timedelta
-    from dateutil import parser as dtparser
+    from datetime import timedelta
+
     from app.models.tenant import WaitlistEntry
 
     patient_name: str = req.arguments.get("patient_name", "").strip()
@@ -836,7 +903,9 @@ async def _handle_join_waitlist(
         )
 
     if not patient_name:
-        return RetellToolResponse(result="Per la lista d'attesa ho bisogno del suo nome. Come si chiama?")
+        return RetellToolResponse(
+            result="Per la lista d'attesa ho bisogno del suo nome. Come si chiama?"
+        )
 
     if not date_from_str:
         return RetellToolResponse(result="Da quando è disponibile? Mi indichi la prima data utile.")
@@ -844,7 +913,9 @@ async def _handle_join_waitlist(
     try:
         date_from = _dtparser.parse(date_from_str).date()
     except Exception:
-        return RetellToolResponse(result="Non ho capito la data. Può ripetere nel formato giorno/mese/anno?")
+        return RetellToolResponse(
+            result="Non ho capito la data. Può ripetere nel formato giorno/mese/anno?"
+        )
 
     date_to = None
     if date_to_str:
@@ -855,7 +926,9 @@ async def _handle_join_waitlist(
 
     service = _find_service(tenant, service_slug)
     if not service:
-        return RetellToolResponse(result="Servizio non trovato. Può specificare quale servizio desidera?")
+        return RetellToolResponse(
+            result="Servizio non trovato. Può specificare quale servizio desidera?"
+        )
 
     # Entry expires after 30 days by default
     expires_at = date_from + timedelta(days=30)
@@ -906,10 +979,11 @@ async def _handle_cancel_booking(
     - appointment_date: YYYY-MM-DD of the appointment (optional but helps narrow)
     - reason: cancellation reason (optional)
     """
-    from sqlalchemy import and_, cast, Date as SADate
+    from sqlalchemy import Date as SADate
+    from sqlalchemy import and_, cast
+
     patient_name: str = req.arguments.get("patient_name", "").strip()
     appointment_date: str = req.arguments.get("appointment_date", "").strip()
-    reason: str = req.arguments.get("reason", "Cancellazione richiesta dal paziente")
 
     if not patient_name:
         return RetellToolResponse(
@@ -925,18 +999,13 @@ async def _handle_cancel_booking(
         ]
         if appointment_date:
             try:
-                target_date = dtparser.parse(appointment_date).date()
-                filters.append(
-                    cast(Booking.start_iso_utc, SADate) == target_date
-                )
+                target_date = _dtparser.parse(appointment_date).date()
+                filters.append(cast(Booking.start_iso_utc, SADate) == target_date)
             except Exception:
                 pass  # ignore unparseable date, search by name only
 
         result = await session.execute(
-            select(Booking)
-            .where(and_(*filters))
-            .order_by(Booking.start_iso_utc.desc())
-            .limit(1)
+            select(Booking).where(and_(*filters)).order_by(Booking.start_iso_utc.desc()).limit(1)
         )
         booking = result.scalar_one_or_none()
 
@@ -949,16 +1018,18 @@ async def _handle_cancel_booking(
         )
 
     # 2. Internal cancel — update DB only (+ Google Calendar if integrated)
-    google_uid = booking.external_booking_uid if (
-        booking.external_booking_uid and booking.external_booking_uid.startswith("VX-") is False
-    ) else None
+    google_uid = (
+        booking.external_booking_uid
+        if (
+            booking.external_booking_uid and booking.external_booking_uid.startswith("VX-") is False
+        )
+        else None
+    )
 
     # 3. Update our DB
     async with get_session(tenant_id=tenant.id) as session:
         await session.execute(
-            update(Booking)
-            .where(Booking.id == booking.id)
-            .values(status="cancelled")
+            update(Booking).where(Booking.id == booking.id).values(status="cancelled")
         )
 
     # Calendar: delete event from whichever provider wrote it
@@ -973,11 +1044,14 @@ async def _handle_cancel_booking(
             logger.warning("microsoft_cancel_failed", error=str(exc))
 
     # Format date for confirmation
-    date_it = _format_slot_for_voice(booking.start_iso_utc.isoformat()) if booking.start_iso_utc else ""
+    date_it = (
+        _format_slot_for_voice(booking.start_iso_utc.isoformat()) if booking.start_iso_utc else ""
+    )
     # Trigger K1 — check waitlist for the freed slot
     if tenant.feature_waitlist and booking.start_iso_utc:
         try:
             from app.workers.registry import enqueue_job
+
             await enqueue_job(
                 "waitlist_check",
                 tenant_id=str(tenant.id),
@@ -997,6 +1071,7 @@ async def _handle_cancel_booking(
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
+
 
 def _find_service(tenant: TenantWithServices, slug: str) -> Any | None:
     """Find active service by slug.
@@ -1019,8 +1094,19 @@ def _format_slots_for_voice(slots: list[dict[str, Any]]) -> str:
     rome = _pytz.timezone("Europe/Rome")
     days_it = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"]
     months_it = [
-        "", "Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno",
-        "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre",
+        "",
+        "Gennaio",
+        "Febbraio",
+        "Marzo",
+        "Aprile",
+        "Maggio",
+        "Giugno",
+        "Luglio",
+        "Agosto",
+        "Settembre",
+        "Ottobre",
+        "Novembre",
+        "Dicembre",
     ]
 
     formatted = []
@@ -1028,12 +1114,11 @@ def _format_slots_for_voice(slots: list[dict[str, Any]]) -> str:
         try:
             # Cal.com v2 uses "start" key, not "time"
             dt = _dtparser.parse(slot.get("start") or slot.get("time", "")).astimezone(rome)
-            formatted.append(f"{days_it[dt.weekday()]} {dt.day} {months_it[dt.month]} alle {dt.strftime('%H:%M')}")
-        except Exception:
+            formatted.append(
+                f"{days_it[dt.weekday()]} {dt.day} {months_it[dt.month]} alle {dt.strftime('%H:%M')}"
+            )
+        except Exception:  # noqa: S112 — malformed slot must not abort the loop
             continue
-
-    if not formatted:
-        return "nessuno slot disponibile"
     if len(formatted) == 1:
         return formatted[0]
     return ", ".join(formatted[:-1]) + " e " + formatted[-1]
@@ -1045,8 +1130,21 @@ def _format_slot_for_voice(slot_iso: str, tz: str = "Europe/Rome") -> str:
         rome = _pytz.timezone(tz)
         dt = _dtparser.parse(slot_iso).astimezone(rome)
         days = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"]
-        months = ["", "gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno",
-                  "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"]
+        months = [
+            "",
+            "gennaio",
+            "febbraio",
+            "marzo",
+            "aprile",
+            "maggio",
+            "giugno",
+            "luglio",
+            "agosto",
+            "settembre",
+            "ottobre",
+            "novembre",
+            "dicembre",
+        ]
         return f"{days[dt.weekday()]} {dt.day} {months[dt.month]} alle {dt.strftime('%H:%M')}"
     except Exception:
         return slot_iso

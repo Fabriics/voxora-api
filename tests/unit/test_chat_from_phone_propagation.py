@@ -9,6 +9,7 @@ Regression guarded:
 Test approach: stub _execute_tool to capture its kwargs, then drive the
 full /v1/chat/message endpoint and assert from_phone is passed through.
 """
+
 from __future__ import annotations
 
 import types
@@ -26,12 +27,14 @@ def chat_stubs(monkeypatch):
     captured = {"calls": []}
 
     async def fake_execute_tool(name, args, tenant, session_id, *, from_phone=None):
-        captured["calls"].append({
-            "name": name,
-            "args": args,
-            "session_id": session_id,
-            "from_phone": from_phone,
-        })
+        captured["calls"].append(
+            {
+                "name": name,
+                "args": args,
+                "session_id": session_id,
+                "from_phone": from_phone,
+            }
+        )
         return ("ok", {})
 
     # Single-turn fake Claude: returns text immediately, no tool calls.
@@ -45,12 +48,14 @@ def chat_stubs(monkeypatch):
         state_tool_call["calls_made"] += 1
         if state_tool_call["calls_made"] == 1:
             return {
-                "content": [{
-                    "type": "tool_use",
-                    "id": "toolu_1",
-                    "name": "cancel_booking",
-                    "input": {"patient_name": "Mario Rossi"},
-                }],
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": "toolu_1",
+                        "name": "cancel_booking",
+                        "input": {"patient_name": "Mario Rossi"},
+                    }
+                ],
                 "stop_reason": "tool_use",
             }
         return {"content": [{"type": "text", "text": "Cancellata"}], "stop_reason": "end_turn"}
@@ -91,7 +96,9 @@ def chat_stubs(monkeypatch):
         context_rules=None,
     )
     fake_client = types.SimpleNamespace(
-        id=fake_tenant.id, slug=fake_tenant.slug, to_number=fake_tenant.to_number,
+        id=fake_tenant.id,
+        slug=fake_tenant.slug,
+        to_number=fake_tenant.to_number,
         is_active=True,
     )
 
@@ -122,6 +129,7 @@ def chat_stubs(monkeypatch):
 @pytest.mark.asyncio
 async def test_from_phone_propagated_when_provided(chat_stubs):
     from httpx import ASGITransport, AsyncClient
+
     from app.main import create_app
 
     app = create_app()
@@ -142,13 +150,15 @@ async def test_from_phone_propagated_when_provided(chat_stubs):
     calls = chat_stubs["captured"]["calls"]
     assert len(calls) == 1, f"expected 1 tool call, got {len(calls)}"
     assert calls[0]["name"] == "cancel_booking"
-    assert calls[0]["from_phone"] == "+393389999999", \
-        f"from_phone must be propagated; got {calls[0]['from_phone']!r}"
+    assert (
+        calls[0]["from_phone"] == "+393389999999"
+    ), f"from_phone must be propagated; got {calls[0]['from_phone']!r}"
 
 
 @pytest.mark.asyncio
 async def test_from_phone_none_when_not_provided(chat_stubs):
     from httpx import ASGITransport, AsyncClient
+
     from app.main import create_app
 
     app = create_app()
@@ -168,5 +178,6 @@ async def test_from_phone_none_when_not_provided(chat_stubs):
     assert r.status_code == 200, r.text
     calls = chat_stubs["captured"]["calls"]
     assert len(calls) == 1
-    assert calls[0]["from_phone"] is None, \
-        "from_phone should be None when widget didn't collect a phone"
+    assert (
+        calls[0]["from_phone"] is None
+    ), "from_phone should be None when widget didn't collect a phone"

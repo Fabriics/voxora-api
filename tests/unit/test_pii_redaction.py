@@ -12,6 +12,7 @@ NOTE: the review report flagged that common Italian first names are NOT
 redacted by the regex layer. We document that here as a TODO and assert the
 limitation explicitly so any future regression is loud.
 """
+
 from __future__ import annotations
 
 from app.core.logging import _redact_pii, pii_redaction_processor
@@ -108,6 +109,6 @@ def test_known_limitation_first_name_not_redacted():
     out = _redact_pii("Mario Rossi ha prenotato")
     # If this ever stops being true, replace with a positive assertion:
     # the new behaviour is what we want, just update the test.
-    assert "Mario" in out and "Rossi" in out, (
-        "Surprise: first/last names started being redacted. Update this test."
-    )
+    assert (
+        "Mario" in out and "Rossi" in out
+    ), "Surprise: first/last names started being redacted. Update this test."

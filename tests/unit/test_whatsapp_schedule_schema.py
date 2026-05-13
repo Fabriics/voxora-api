@@ -10,6 +10,7 @@ Covers TimeWindow and WhatsAppActiveHours validation:
   - Invalid time format → 422
   - to_jsonb / from_jsonb round-trip
 """
+
 from __future__ import annotations
 
 import pytest
@@ -17,8 +18,8 @@ from pydantic import ValidationError
 
 from app.schemas.whatsapp_schedule import TimeWindow, WhatsAppActiveHours
 
-
 # ── TimeWindow ────────────────────────────────────────────────────────────────
+
 
 def test_timewindow_valid_normal():
     w = TimeWindow(start="09:00", end="17:00", next_day=False)
@@ -70,6 +71,7 @@ def test_timewindow_invalid_format_string():
 
 
 # ── WhatsAppActiveHours ───────────────────────────────────────────────────────
+
 
 def test_empty_schedule_is_valid():
     """All days empty → valid (no restriction)."""
@@ -132,14 +134,17 @@ def test_crossnight_overlap_with_same_day_raises():
 
 def test_invalid_day_ignored():
     """Extra unknown fields are silently ignored by Pydantic."""
-    h = WhatsAppActiveHours.model_validate({
-        "monday": [{"start": "09:00", "end": "17:00", "next_day": False}],
-        "holiday": [{"start": "10:00", "end": "14:00"}],  # unknown day, ignored
-    })
+    h = WhatsAppActiveHours.model_validate(
+        {
+            "monday": [{"start": "09:00", "end": "17:00", "next_day": False}],
+            "holiday": [{"start": "10:00", "end": "14:00"}],  # unknown day, ignored
+        }
+    )
     assert len(h.monday) == 1
 
 
 # ── Serialisation round-trip ──────────────────────────────────────────────────
+
 
 def test_to_jsonb_includes_all_days():
     h = WhatsAppActiveHours(
@@ -147,7 +152,13 @@ def test_to_jsonb_includes_all_days():
     )
     data = h.to_jsonb()
     assert set(data.keys()) == {
-        "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
     }
     assert data["monday"] == [{"start": "09:00", "end": "17:00", "next_day": False}]
     assert data["tuesday"] == []
@@ -171,6 +182,6 @@ def test_from_jsonb_round_trip():
 
 def test_from_jsonb_invalid_raises():
     with pytest.raises(ValidationError):
-        WhatsAppActiveHours.from_jsonb({
-            "monday": [{"start": "09:00", "end": "08:00", "next_day": False}]
-        })
+        WhatsAppActiveHours.from_jsonb(
+            {"monday": [{"start": "09:00", "end": "08:00", "next_day": False}]}
+        )

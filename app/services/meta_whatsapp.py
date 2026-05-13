@@ -20,6 +20,7 @@ PRICING META (luglio 2025):
 ENDPOINT:
   POST https://graph.facebook.com/v21.0/{phone_number_id}/messages
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -35,22 +36,23 @@ logger = get_logger(__name__)
 
 META_GRAPH_URL = "https://graph.facebook.com/v21.0"
 
-_RETRY = dict(
-    retry=retry_if_exception_type((httpx.NetworkError, httpx.TimeoutException)),
-    stop=stop_after_attempt(3),
-    wait=wait_exponential(multiplier=1, min=1, max=8),
-    reraise=True,
-)
+_RETRY = {
+    "retry": retry_if_exception_type((httpx.NetworkError, httpx.TimeoutException)),
+    "stop": stop_after_attempt(3),
+    "wait": wait_exponential(multiplier=1, min=1, max=8),
+    "reraise": True,
+}
 
 
 @dataclass
 class MessageResult:
     success: bool
-    message_id: str | None = None   # wamid (WhatsApp message ID)
+    message_id: str | None = None  # wamid (WhatsApp message ID)
     error: str | None = None
 
 
 # ── Token management ──────────────────────────────────────────────────────────
+
 
 async def get_tenant_wa_credentials(tenant_slug: str) -> dict | None:
     """
@@ -59,9 +61,11 @@ async def get_tenant_wa_credentials(tenant_slug: str) -> dict | None:
     Value: JSON {"phone_number_id": "...", "access_token": "...", "waba_id": "..."}
     """
     import json
+
     try:
         from azure.identity import DefaultAzureCredential
         from azure.keyvault.secrets import SecretClient
+
         kv_url = getattr(settings, "key_vault_url", "") or ""
         if not kv_url:
             # Dev fallback: usa variabili env dirette
@@ -88,12 +92,16 @@ async def get_tenant_wa_by_phone_number_id(phone_number_id: str) -> str | None:
     Lookup via DB: clients.meta_phone_number_id = phone_number_id
     """
     try:
-        from sqlalchemy import select, text
+        from sqlalchemy import text
+
         from app.db import get_session
+
         async with get_session() as session:
             r = await session.execute(
-                text("SELECT slug FROM clients WHERE meta_phone_number_id = :pid AND is_active = true"),
-                {"pid": phone_number_id}
+                text(
+                    "SELECT slug FROM clients WHERE meta_phone_number_id = :pid AND is_active = true"
+                ),
+                {"pid": phone_number_id},
             )
             row = r.first()
             return row[0] if row else None
@@ -103,6 +111,7 @@ async def get_tenant_wa_by_phone_number_id(phone_number_id: str) -> str | None:
 
 
 # ── Send message ──────────────────────────────────────────────────────────────
+
 
 async def send_text(
     to: str,
@@ -124,7 +133,7 @@ async def send_text(
             "to": to_clean,
             "type": "text",
             "text": {"preview_url": False, "body": body},
-        }
+        },
     )
 
 
@@ -148,7 +157,7 @@ async def send_template(
         "template": {
             "name": template_name,
             "language": {"code": language_code},
-        }
+        },
     }
     if components:
         payload["template"]["components"] = components
@@ -193,6 +202,7 @@ async def _send_message(
 
 # ── High-level helpers (stessa API di twilio.py per compatibilità) ────────────
 
+
 async def send_whatsapp(
     to: str,
     body: str,
@@ -209,7 +219,9 @@ async def send_whatsapp(
             return MessageResult(success=False, error="tenant_slug o credenziali richiesti")
         creds = await get_tenant_wa_credentials(tenant_slug)
         if not creds:
-            return MessageResult(success=False, error=f"Credenziali WA non trovate per {tenant_slug}")
+            return MessageResult(
+                success=False, error=f"Credenziali WA non trovate per {tenant_slug}"
+            )
         phone_number_id = creds["phone_number_id"]
         access_token = creds["access_token"]
 
@@ -223,6 +235,7 @@ async def send_whatsapp(
 
 # ── Message templates (stesse di twilio.py) ───────────────────────────────────
 
+
 def render_booking_confirmation(
     patient_name: str,
     tenant_name: str,
@@ -232,12 +245,28 @@ def render_booking_confirmation(
     timezone: str = "Europe/Rome",
 ) -> str:
     import pytz
+
     tz = pytz.timezone(timezone)
     local = start_dt.astimezone(tz)
-    days = ["lunedì","martedì","mercoledì","giovedì","venerdì","sabato","domenica"]
-    months = ["","gennaio","febbraio","marzo","aprile","maggio","giugno",
-              "luglio","agosto","settembre","ottobre","novembre","dicembre"]
-    date_str = f"{days[local.weekday()]} {local.day} {months[local.month]} alle {local.strftime('%H:%M')}"
+    days = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"]
+    months = [
+        "",
+        "gennaio",
+        "febbraio",
+        "marzo",
+        "aprile",
+        "maggio",
+        "giugno",
+        "luglio",
+        "agosto",
+        "settembre",
+        "ottobre",
+        "novembre",
+        "dicembre",
+    ]
+    date_str = (
+        f"{days[local.weekday()]} {local.day} {months[local.month]} alle {local.strftime('%H:%M')}"
+    )
     return (
         f"✅ Prenotazione confermata!\n\n"
         f"👤 {patient_name}\n"
@@ -258,12 +287,28 @@ def render_reminder(
     timezone: str = "Europe/Rome",
 ) -> str:
     import pytz
+
     tz = pytz.timezone(timezone)
     local = start_dt.astimezone(tz)
-    days = ["lunedì","martedì","mercoledì","giovedì","venerdì","sabato","domenica"]
-    months = ["","gennaio","febbraio","marzo","aprile","maggio","giugno",
-              "luglio","agosto","settembre","ottobre","novembre","dicembre"]
-    date_str = f"{days[local.weekday()]} {local.day} {months[local.month]} alle {local.strftime('%H:%M')}"
+    days = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"]
+    months = [
+        "",
+        "gennaio",
+        "febbraio",
+        "marzo",
+        "aprile",
+        "maggio",
+        "giugno",
+        "luglio",
+        "agosto",
+        "settembre",
+        "ottobre",
+        "novembre",
+        "dicembre",
+    ]
+    date_str = (
+        f"{days[local.weekday()]} {local.day} {months[local.month]} alle {local.strftime('%H:%M')}"
+    )
     timeframe = f"{hours_before} ore" if hours_before >= 1 else "poco"
     return (
         f"🔔 Promemoria appuntamento\n\n"
@@ -286,6 +331,7 @@ def render_owner_approval_request(
     timezone: str = "Europe/Rome",
 ) -> str:
     import pytz
+
     tz = pytz.timezone(timezone)
     local = start_dt.astimezone(tz)
     date_str = local.strftime("%d/%m/%Y alle %H:%M")
@@ -309,6 +355,7 @@ def render_cancellation_notice(
     timezone: str = "Europe/Rome",
 ) -> str:
     import pytz
+
     tz = pytz.timezone(timezone)
     local = start_dt.astimezone(tz)
     date_str = local.strftime("%d/%m/%Y alle %H:%M")

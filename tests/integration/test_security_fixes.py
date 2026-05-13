@@ -9,15 +9,14 @@ Coverage:
   5. approve_intake: canali malformati nel DB → fallback sicuro (no task, no crash)
   6. WhatsApp channel mode "owned" e "byo" ancora accettati dopo il fix
 """
+
 from __future__ import annotations
 
 import hashlib
 import hmac as _hmac
 import json
-import types
 import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -26,8 +25,11 @@ _ADMIN_SECRET = "test-admin-secret-e2e"
 _TENANT_ID = str(uuid.UUID("cccccccc-cccc-cccc-cccc-cccccccccccc"))
 
 
-async def _call(method: str, path: str, *, json_body=None, params=None, admin: bool = True) -> object:
+async def _call(
+    method: str, path: str, *, json_body=None, params=None, admin: bool = True
+) -> object:
     from httpx import ASGITransport, AsyncClient
+
     from app.main import create_app
 
     app = create_app()
@@ -44,6 +46,7 @@ async def _call(method: str, path: str, *, json_body=None, params=None, admin: b
 
 # ── 1. GDPR erasure hash ───────────────────────────────────────────────────────
 
+
 def test_gdpr_hash_is_hmac_not_bare_sha256():
     """
     The _hash function must use HMAC-SHA256 keyed with the server secret.
@@ -54,10 +57,12 @@ def test_gdpr_hash_is_hmac_not_bare_sha256():
     bare_sha256 = "erased_" + hashlib.sha256(phone.encode()).hexdigest()[:12]
 
     # Simulate what the new _hash produces (key is empty in test env — still HMAC)
-    key = b""  # settings.voxora_admin_secret is "" in test
+    _key = b""  # settings.voxora_admin_secret is "" in test
     fallback_key = b"voxora-erasure"
     actual_key = fallback_key  # because key == b"" triggers fallback
-    expected_hmac = "erased_" + _hmac.new(actual_key, phone.encode(), hashlib.sha256).hexdigest()[:16]
+    expected_hmac = (
+        "erased_" + _hmac.new(actual_key, phone.encode(), hashlib.sha256).hexdigest()[:16]
+    )
 
     # The bare SHA-256 result is different from the HMAC result (different key + length)
     assert bare_sha256 != expected_hmac, (
@@ -88,35 +93,46 @@ def test_gdpr_hash_same_input_same_output():
 
 # ── 2. IntakeRequest: canali tipizzati ────────────────────────────────────────
 
+
 @pytest.mark.asyncio
 async def test_intake_invalid_wa_mode_returns_422():
     """WhatsApp mode set to an arbitrary string must be rejected with 422."""
-    r = await _call("post", "/v1/admin/intake", admin=False, json_body={
-        "business_name": "Studio Test",
-        "contact_name": "Mario Rossi",
-        "contact_phone": "+393331234567",
-        "voxora_phone": "+390123456789",
-        "channels": {
-            "voice": {"enabled": False},
-            "whatsapp": {"enabled": True, "mode": "INJECT_SQL_HERE"},
+    r = await _call(
+        "post",
+        "/v1/admin/intake",
+        admin=False,
+        json_body={
+            "business_name": "Studio Test",
+            "contact_name": "Mario Rossi",
+            "contact_phone": "+393331234567",
+            "voxora_phone": "+390123456789",
+            "channels": {
+                "voice": {"enabled": False},
+                "whatsapp": {"enabled": True, "mode": "INJECT_SQL_HERE"},
+            },
         },
-    })
+    )
     assert r.status_code == 422, f"Expected 422, got {r.status_code}: {r.text}"
 
 
 @pytest.mark.asyncio
 async def test_intake_wa_enabled_without_mode_returns_422():
     """WhatsApp enabled=True without a mode must be rejected."""
-    r = await _call("post", "/v1/admin/intake", admin=False, json_body={
-        "business_name": "Studio Test",
-        "contact_name": "Mario Rossi",
-        "contact_phone": "+393331234567",
-        "voxora_phone": "+390123456789",
-        "channels": {
-            "voice": {"enabled": False},
-            "whatsapp": {"enabled": True, "mode": None},
+    r = await _call(
+        "post",
+        "/v1/admin/intake",
+        admin=False,
+        json_body={
+            "business_name": "Studio Test",
+            "contact_name": "Mario Rossi",
+            "contact_phone": "+393331234567",
+            "voxora_phone": "+390123456789",
+            "channels": {
+                "voice": {"enabled": False},
+                "whatsapp": {"enabled": True, "mode": None},
+            },
         },
-    })
+    )
     assert r.status_code == 422, f"Expected 422, got {r.status_code}: {r.text}"
 
 
@@ -134,16 +150,21 @@ async def test_intake_valid_byo_mode_accepted(monkeypatch):
 
     monkeypatch.setattr(db_module, "get_session", fake_session)
 
-    r = await _call("post", "/v1/admin/intake", admin=False, json_body={
-        "business_name": "Studio Test",
-        "contact_name": "Mario Rossi",
-        "contact_phone": "+393331234567",
-        "voxora_phone": "+390123456789",
-        "channels": {
-            "voice": {"enabled": True},
-            "whatsapp": {"enabled": True, "mode": "byo"},
+    r = await _call(
+        "post",
+        "/v1/admin/intake",
+        admin=False,
+        json_body={
+            "business_name": "Studio Test",
+            "contact_name": "Mario Rossi",
+            "contact_phone": "+393331234567",
+            "voxora_phone": "+390123456789",
+            "channels": {
+                "voice": {"enabled": True},
+                "whatsapp": {"enabled": True, "mode": "byo"},
+            },
         },
-    })
+    )
     assert r.status_code == 200, r.text
 
 
@@ -161,93 +182,125 @@ async def test_intake_valid_owned_mode_accepted(monkeypatch):
 
     monkeypatch.setattr(db_module, "get_session", fake_session)
 
-    r = await _call("post", "/v1/admin/intake", admin=False, json_body={
-        "business_name": "Studio Test",
-        "contact_name": "Mario Rossi",
-        "contact_phone": "+393331234567",
-        "voxora_phone": "+390123456789",
-        "channels": {
-            "voice": {"enabled": True},
-            "whatsapp": {"enabled": True, "mode": "owned"},
+    r = await _call(
+        "post",
+        "/v1/admin/intake",
+        admin=False,
+        json_body={
+            "business_name": "Studio Test",
+            "contact_name": "Mario Rossi",
+            "contact_phone": "+393331234567",
+            "voxora_phone": "+390123456789",
+            "channels": {
+                "voice": {"enabled": True},
+                "whatsapp": {"enabled": True, "mode": "owned"},
+            },
         },
-    })
+    )
     assert r.status_code == 200, r.text
 
 
 @pytest.mark.asyncio
 async def test_intake_invalid_calendar_provider_returns_422():
     """Arbitrary calendar_provider must be rejected."""
-    r = await _call("post", "/v1/admin/intake", admin=False, json_body={
-        "business_name": "Studio Test",
-        "contact_name": "Mario Rossi",
-        "contact_phone": "+393331234567",
-        "voxora_phone": "+390123456789",
-        "calendar_provider": "evil_provider",
-    })
+    r = await _call(
+        "post",
+        "/v1/admin/intake",
+        admin=False,
+        json_body={
+            "business_name": "Studio Test",
+            "contact_name": "Mario Rossi",
+            "contact_phone": "+393331234567",
+            "voxora_phone": "+390123456789",
+            "calendar_provider": "evil_provider",
+        },
+    )
     assert r.status_code == 422, f"Expected 422, got {r.status_code}: {r.text}"
 
 
 # ── 3. IntakeRequest: field length constraints ────────────────────────────────
 
+
 @pytest.mark.asyncio
 async def test_intake_business_name_too_long_returns_422():
     """business_name over 200 chars must be rejected."""
-    r = await _call("post", "/v1/admin/intake", admin=False, json_body={
-        "business_name": "A" * 201,
-        "contact_name": "Mario Rossi",
-        "contact_phone": "+393331234567",
-        "voxora_phone": "+390123456789",
-    })
+    r = await _call(
+        "post",
+        "/v1/admin/intake",
+        admin=False,
+        json_body={
+            "business_name": "A" * 201,
+            "contact_name": "Mario Rossi",
+            "contact_phone": "+393331234567",
+            "voxora_phone": "+390123456789",
+        },
+    )
     assert r.status_code == 422, f"Expected 422, got {r.status_code}: {r.text}"
 
 
 @pytest.mark.asyncio
 async def test_intake_agent_instructions_too_long_returns_422():
     """agent_instructions over 5000 chars must be rejected."""
-    r = await _call("post", "/v1/admin/intake", admin=False, json_body={
-        "business_name": "Studio Test",
-        "contact_name": "Mario Rossi",
-        "contact_phone": "+393331234567",
-        "voxora_phone": "+390123456789",
-        "agent_instructions": "X" * 5001,
-    })
+    r = await _call(
+        "post",
+        "/v1/admin/intake",
+        admin=False,
+        json_body={
+            "business_name": "Studio Test",
+            "contact_name": "Mario Rossi",
+            "contact_phone": "+393331234567",
+            "voxora_phone": "+390123456789",
+            "agent_instructions": "X" * 5001,
+        },
+    )
     assert r.status_code == 422, f"Expected 422, got {r.status_code}: {r.text}"
 
 
 # ── 4. PendingClientRequest: field length constraints ─────────────────────────
 
+
 @pytest.mark.asyncio
 async def test_public_onboarding_studio_nome_too_long_returns_422():
     """studio_nome over 200 chars must be rejected."""
-    r = await _call("post", "/v1/admin/public/onboarding-request", admin=False, json_body={
-        "referente_nome": "Mario Rossi",
-        "referente_telefono": "+393331234567",
-        "studio_nome": "A" * 201,
-        "studio_telefono": "+390123456789",
-        "privacy_consent": True,
-    })
+    r = await _call(
+        "post",
+        "/v1/admin/public/onboarding-request",
+        admin=False,
+        json_body={
+            "referente_nome": "Mario Rossi",
+            "referente_telefono": "+393331234567",
+            "studio_nome": "A" * 201,
+            "studio_telefono": "+390123456789",
+            "privacy_consent": True,
+        },
+    )
     assert r.status_code == 422, f"Expected 422, got {r.status_code}: {r.text}"
 
 
 @pytest.mark.asyncio
 async def test_public_onboarding_note_sofia_too_long_returns_422():
     """note_sofia over 2000 chars must be rejected."""
-    r = await _call("post", "/v1/admin/public/onboarding-request", admin=False, json_body={
-        "referente_nome": "Mario Rossi",
-        "referente_telefono": "+393331234567",
-        "studio_nome": "Studio Test",
-        "studio_telefono": "+390123456789",
-        "note_sofia": "X" * 2001,
-        "privacy_consent": True,
-    })
+    r = await _call(
+        "post",
+        "/v1/admin/public/onboarding-request",
+        admin=False,
+        json_body={
+            "referente_nome": "Mario Rossi",
+            "referente_telefono": "+393331234567",
+            "studio_nome": "Studio Test",
+            "studio_telefono": "+390123456789",
+            "note_sofia": "X" * 2001,
+            "privacy_consent": True,
+        },
+    )
     assert r.status_code == 422, f"Expected 422, got {r.status_code}: {r.text}"
 
 
 # ── 5. approve_intake: canali malformati nel DB → fallback sicuro ─────────────
 
+
 def _make_approve_fake_session_malformed(intake_data: dict):
     """Fake session for approve_intake with malformed channels in stored data."""
-    from app.models.tenant import Client as TClient
 
     @asynccontextmanager
     async def fake_session(*_a, **_k):
@@ -309,6 +362,6 @@ async def test_approve_intake_malformed_channels_in_db_treated_as_no_channels(mo
     assert r.status_code == 200, r.text
     body = r.json()
     # Malformed channels → treated as no channels → no WhatsApp task created
-    assert body.get("wa_tasks_created", []) == [], (
-        "Malformed channels stored in DB must not create WhatsApp tasks"
-    )
+    assert (
+        body.get("wa_tasks_created", []) == []
+    ), "Malformed channels stored in DB must not create WhatsApp tasks"

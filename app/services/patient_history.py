@@ -12,10 +12,9 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
-from typing import Optional
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select, func, and_, desc
+from sqlalchemy import desc, select
 
 from app.core.logging import get_logger
 from app.db import get_session
@@ -27,23 +26,24 @@ logger = get_logger(__name__)
 @dataclass
 class PatientHistory:
     """Informazioni aggregate sul paziente derivate dalle prenotazioni passate."""
+
     is_returning: bool
-    patient_name: str | None       # ultimo nome usato
-    total_bookings: int            # numero booking confermati/completati
+    patient_name: str | None  # ultimo nome usato
+    total_bookings: int  # numero booking confermati/completati
     last_booking_date: datetime | None
     last_service_name: str | None
     last_service_slug: str | None
-    has_upcoming: bool             # ha un booking futuro confermato
+    has_upcoming: bool  # ha un booking futuro confermato
     upcoming_date: datetime | None
     upcoming_service: str | None
-    avg_feedback: float | None     # media feedback_score (se presenti)
-    no_show_count: int             # cancellazioni last-minute (<24h)
+    avg_feedback: float | None  # media feedback_score (se presenti)
+    no_show_count: int  # cancellazioni last-minute (<24h)
 
 
 async def lookup_patient_by_phone(
     tenant_id: uuid.UUID,
     phone: str,
-) -> Optional[PatientHistory]:
+) -> PatientHistory | None:
     """
     Restituisce la storia prenotazioni del paziente nel tenant.
     None se il numero non ha mai prenotato (nuovo paziente).
@@ -63,7 +63,7 @@ async def lookup_patient_by_phone(
         variants.add("+39" + clean)
     variants = list(variants)
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     async with get_session(tenant_id=tenant_id) as session:
         # Tutti i booking del paziente, ordine cronologico inverso
@@ -80,10 +80,7 @@ async def lookup_patient_by_phone(
     if not rows:
         return None
 
-    confirmed = [
-        (b, s) for b, s in rows
-        if b.status in ("confirmed", "completed")
-    ]
+    confirmed = [(b, s) for b, s in rows if b.status in ("confirmed", "completed")]
     if not confirmed:
         # Solo booking cancellati/rifiutati — lo consideriamo non ricorrente
         return None
@@ -106,8 +103,7 @@ async def lookup_patient_by_phone(
 
     # Media feedback
     feedback_scores = [
-        b.feedback_score for b, _ in rows
-        if getattr(b, "feedback_score", None) is not None
+        b.feedback_score for b, _ in rows if getattr(b, "feedback_score", None) is not None
     ]
     avg_feedback = sum(feedback_scores) / len(feedback_scores) if feedback_scores else None
 
@@ -147,6 +143,7 @@ def render_patient_context_block(history: PatientHistory, timezone_str: str = "E
     Istruisce Sofia a salutare il paziente per nome e tener conto della storia.
     """
     import pytz
+
     tz = pytz.timezone(timezone_str)
 
     lines = ["\nPAZIENTE CONOSCIUTO:"]

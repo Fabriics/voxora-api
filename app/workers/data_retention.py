@@ -25,20 +25,19 @@ Design:
 from __future__ import annotations
 
 import hashlib
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, select
 
-from app.core.config import settings
 from app.core.logging import get_logger
 from app.db import get_session
 
 logger = get_logger(__name__)
 
 # ── Retention thresholds ──────────────────────────────────────────────────────
-BOOKING_PII_ANONYMISE_AFTER_DAYS = 730   # 2 years — anonymise patient PII
-RESERVATION_DELETE_AFTER_DAYS = 7        # 7 days — temp slot holds
-WAITLIST_DELETE_AFTER_DAYS = 365         # 1 year — waitlist entries
+BOOKING_PII_ANONYMISE_AFTER_DAYS = 730  # 2 years — anonymise patient PII
+RESERVATION_DELETE_AFTER_DAYS = 7  # 7 days — temp slot holds
+WAITLIST_DELETE_AFTER_DAYS = 365  # 1 year — waitlist entries
 
 
 def _anonymise(value: str, prefix: str = "anon") -> str:
@@ -58,7 +57,7 @@ async def run_data_retention() -> None:
     Main retention job. Called by arq CRON daily at 03:00.
     Processes all tenants in a single pass.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     stats = {
         "bookings_anonymised": 0,
         "reservations_deleted": 0,
@@ -104,9 +103,9 @@ async def run_data_retention() -> None:
             from app.models.tenant import Reservation
 
             result = await session.execute(
-                delete(Reservation).where(
-                    Reservation.created_at < cutoff_reservations
-                ).returning(Reservation.id)
+                delete(Reservation)
+                .where(Reservation.created_at < cutoff_reservations)
+                .returning(Reservation.id)
             )
             stats["reservations_deleted"] = len(result.all())
 
@@ -123,9 +122,9 @@ async def run_data_retention() -> None:
             from app.models.tenant import WaitlistEntry
 
             result = await session.execute(
-                delete(WaitlistEntry).where(
-                    WaitlistEntry.created_at < cutoff_waitlist
-                ).returning(WaitlistEntry.id)
+                delete(WaitlistEntry)
+                .where(WaitlistEntry.created_at < cutoff_waitlist)
+                .returning(WaitlistEntry.id)
             )
             stats["waitlist_deleted"] = len(result.all())
 

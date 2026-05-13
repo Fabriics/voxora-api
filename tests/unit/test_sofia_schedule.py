@@ -5,13 +5,11 @@ Covers is_sofia_active_now with all branches:
   manually_off, snoozed, always_on, in_schedule, out_of_schedule.
 Includes cross-midnight (next_day=True) boundary cases and timezone handling.
 """
+
 from __future__ import annotations
 
 import types
-from datetime import datetime, timezone, timedelta
-
-import pytz
-import pytest
+from datetime import UTC, datetime
 
 from app.services.sofia_schedule import is_sofia_active_now
 
@@ -34,10 +32,11 @@ def _make_tenant(
 
 
 def _utc(year, month, day, hour, minute=0) -> datetime:
-    return datetime(year, month, day, hour, minute, tzinfo=timezone.utc)
+    return datetime(year, month, day, hour, minute, tzinfo=UTC)
 
 
 # ── 1. Toggle manuale OFF ────────────────────────────────────────────────────
+
 
 def test_manually_off():
     tenant = _make_tenant(sofia_whatsapp_active=False)
@@ -48,25 +47,27 @@ def test_manually_off():
 
 # ── 2. Snooze attivo ────────────────────────────────────────────────────────
 
+
 def test_snoozed_future():
     snooze = _utc(2026, 5, 7, 12)  # snooze until 12:00 UTC
     tenant = _make_tenant(sofia_whatsapp_snooze_until=snooze)
-    now = _utc(2026, 5, 7, 10)    # 10:00 UTC < 12:00 → snoozed
+    now = _utc(2026, 5, 7, 10)  # 10:00 UTC < 12:00 → snoozed
     active, reason = is_sofia_active_now(tenant, now=now)
     assert active is False
     assert reason == "snoozed"
 
 
 def test_snooze_expired():
-    snooze = _utc(2026, 5, 7, 8)   # snooze until 08:00 UTC
+    snooze = _utc(2026, 5, 7, 8)  # snooze until 08:00 UTC
     tenant = _make_tenant(sofia_whatsapp_snooze_until=snooze)
-    now = _utc(2026, 5, 7, 10)     # 10:00 UTC > 08:00 → snooze expired
+    now = _utc(2026, 5, 7, 10)  # 10:00 UTC > 08:00 → snooze expired
     active, reason = is_sofia_active_now(tenant, now=now)
     assert active is True
     assert reason == "always_on"
 
 
 # ── 3. No schedule → sempre attiva ──────────────────────────────────────────
+
 
 def test_always_on_no_schedule():
     tenant = _make_tenant(sofia_whatsapp_active_hours=None)
@@ -77,11 +78,10 @@ def test_always_on_no_schedule():
 
 # ── 4. Schedule normale (same-day window) ───────────────────────────────────
 
+
 def _thursday_schedule():
     # 2026-05-07 è un giovedì (weekday=3)
-    return {
-        "thursday": [{"start": "09:00", "end": "17:00", "next_day": False}]
-    }
+    return {"thursday": [{"start": "09:00", "end": "17:00", "next_day": False}]}
 
 
 def test_inside_normal_window():
@@ -122,11 +122,10 @@ def test_at_window_end_boundary():
 # ── 5. Schedule cross-midnight (next_day=True) ──────────────────────────────
 # Window: lunedì 18:00 → martedì 12:00  (Europe/Rome = UTC+2 in estate)
 
+
 def _monday_crossnight_schedule():
     # 2026-05-04 è lunedì
-    return {
-        "monday": [{"start": "18:00", "end": "12:00", "next_day": True}]
-    }
+    return {"monday": [{"start": "18:00", "end": "12:00", "next_day": True}]}
 
 
 def test_crossnight_inside_first_part():
@@ -173,6 +172,7 @@ def test_crossnight_after_end():
 
 
 # ── 6. Timezone diverso dal default ─────────────────────────────────────────
+
 
 def test_utc_timezone_tenant():
     # Tenant in UTC, schedule giovedì 09-17 UTC

@@ -14,6 +14,7 @@ These are unit-level tests that verify:
   - The lock key is stable for the same (tenant, slot) but differs across
     tenants and slots.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -24,8 +25,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.models.tenant import Booking, Reservation, Service
-
+from app.models.tenant import Reservation
 
 TENANT_A = uuid.UUID("11111111-1111-1111-1111-111111111111")
 
@@ -76,12 +76,8 @@ def _patch_reserve_dependencies(
     async def fake_check_available(**_kwargs):
         return fast_path_free
 
-    monkeypatch.setattr(
-        chat_module._scheduler, "check_slot_in_schedule", fake_check_in_schedule
-    )
-    monkeypatch.setattr(
-        chat_module._scheduler, "check_slot_available", fake_check_available
-    )
+    monkeypatch.setattr(chat_module._scheduler, "check_slot_in_schedule", fake_check_in_schedule)
+    monkeypatch.setattr(chat_module._scheduler, "check_slot_available", fake_check_available)
 
     # The re-check inside the lock issues SELECT statements; we model them by
     # tracking the order of queries and returning a conflict for the right
@@ -104,7 +100,8 @@ def _patch_reserve_dependencies(
             # The booking re-check is the first SELECT after the lock; the
             # reservation re-check is the second.
             select_count = sum(
-                1 for sql_, _ in state["executions"]
+                1
+                for sql_, _ in state["executions"]
                 if sql_.lstrip().upper().startswith("SELECT")
                 and "pg_advisory_xact_lock" not in sql_
             )
@@ -153,11 +150,14 @@ async def test_reserve_slot_acquires_advisory_lock(monkeypatch):
     sqls = [s for s, _ in state["executions"]]
     first_lock_idx = next(i for i, s in enumerate(sqls) if "pg_advisory_xact_lock" in s)
     # All re-check SELECTs must come AFTER the lock.
-    later_selects = [s for s in sqls[first_lock_idx + 1:] if s.lstrip().upper().startswith("SELECT")]
+    later_selects = [
+        s for s in sqls[first_lock_idx + 1 :] if s.lstrip().upper().startswith("SELECT")
+    ]
     assert len(later_selects) >= 2, "expected booking + reservation re-checks under lock"
     # Insert happened.
-    assert any(isinstance(o, Reservation) for o in state["inserts"]), \
-        "Reservation row must be inserted on success"
+    assert any(
+        isinstance(o, Reservation) for o in state["inserts"]
+    ), "Reservation row must be inserted on success"
 
 
 @pytest.mark.asyncio
@@ -179,10 +179,7 @@ async def test_reserve_slot_lock_key_is_stable_for_same_inputs(monkeypatch):
         session_id="sess-2",
     )
 
-    lock_calls = [
-        params for sql, params in state["executions"]
-        if "pg_advisory_xact_lock" in sql
-    ]
+    lock_calls = [params for sql, params in state["executions"] if "pg_advisory_xact_lock" in sql]
     assert len(lock_calls) == 1
     assert lock_calls[0]["k"] == expected_key_utc, (
         f"lock key must be deterministic from (tenant_id, slot_utc); "
@@ -202,8 +199,7 @@ async def test_reserve_slot_lock_keys_differ_across_tenants(monkeypatch):
         session_id="sess-a",
     )
     key_a = next(
-        params["k"] for sql, params in state_a["executions"]
-        if "pg_advisory_xact_lock" in sql
+        params["k"] for sql, params in state_a["executions"] if "pg_advisory_xact_lock" in sql
     )
 
     state_b = _patch_reserve_dependencies(monkeypatch)
@@ -213,8 +209,7 @@ async def test_reserve_slot_lock_keys_differ_across_tenants(monkeypatch):
         session_id="sess-b",
     )
     key_b = next(
-        params["k"] for sql, params in state_b["executions"]
-        if "pg_advisory_xact_lock" in sql
+        params["k"] for sql, params in state_b["executions"] if "pg_advisory_xact_lock" in sql
     )
 
     assert key_a != key_b, "different tenants must use different lock keys"
@@ -235,11 +230,11 @@ async def test_reserve_slot_recheck_blocks_when_booking_conflict(monkeypatch):
     )
 
     # User-facing message indicates the slot is taken.
-    assert "appena stato prenotato" in result_text.lower() or \
-           "altro orario" in result_text.lower()
+    assert "appena stato prenotato" in result_text.lower() or "altro orario" in result_text.lower()
     # No reservation must be inserted.
-    assert not any(isinstance(o, Reservation) for o in state["inserts"]), \
-        "second concurrent reserver must NOT insert when conflict found under lock"
+    assert not any(
+        isinstance(o, Reservation) for o in state["inserts"]
+    ), "second concurrent reserver must NOT insert when conflict found under lock"
 
 
 @pytest.mark.asyncio
@@ -274,6 +269,7 @@ async def test_reserve_slot_fast_path_skips_when_not_in_schedule(monkeypatch):
         session_id="sess-x",
     )
 
-    assert state["lock_calls"] == 0, \
-        "out-of-schedule slot must short-circuit before opening a DB transaction"
+    assert (
+        state["lock_calls"] == 0
+    ), "out-of-schedule slot must short-circuit before opening a DB transaction"
     assert "orari di apertura" in result_text.lower()

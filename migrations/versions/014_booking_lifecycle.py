@@ -12,8 +12,8 @@ Queste colonne erano solo nel codice ma non nel DB,
 quindi le query update fallivano silenziosamente o crashavano.
 """
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 
 revision = "014_booking_lifecycle"
 down_revision = "013_meta_wamid"
@@ -25,32 +25,52 @@ def upgrade() -> None:
     # Reminder confirmation tracking
     op.add_column(
         "bookings",
-        sa.Column("reminder_confirmed_at", sa.DateTime(timezone=True), nullable=True,
-                  comment="Timestamp quando paziente ha risposto 1 al reminder"),
+        sa.Column(
+            "reminder_confirmed_at",
+            sa.DateTime(timezone=True),
+            nullable=True,
+            comment="Timestamp quando paziente ha risposto 1 al reminder",
+        ),
     )
 
     # Feedback score (1-5 stelle)
     op.add_column(
         "bookings",
-        sa.Column("feedback_score", sa.SmallInteger(), nullable=True,
-                  comment="Valutazione paziente 1-5 post-visita"),
+        sa.Column(
+            "feedback_score",
+            sa.SmallInteger(),
+            nullable=True,
+            comment="Valutazione paziente 1-5 post-visita",
+        ),
     )
     op.add_column(
         "bookings",
-        sa.Column("feedback_received_at", sa.DateTime(timezone=True), nullable=True,
-                  comment="Timestamp quando paziente ha risposto al feedback"),
+        sa.Column(
+            "feedback_received_at",
+            sa.DateTime(timezone=True),
+            nullable=True,
+            comment="Timestamp quando paziente ha risposto al feedback",
+        ),
     )
 
     # Cancellation tracking
     op.add_column(
         "bookings",
-        sa.Column("cancelled_at", sa.DateTime(timezone=True), nullable=True,
-                  comment="Timestamp cancellazione booking"),
+        sa.Column(
+            "cancelled_at",
+            sa.DateTime(timezone=True),
+            nullable=True,
+            comment="Timestamp cancellazione booking",
+        ),
     )
     op.add_column(
         "bookings",
-        sa.Column("cancellation_reason", sa.String(500), nullable=True,
-                  comment="Motivo cancellazione (testo libero)"),
+        sa.Column(
+            "cancellation_reason",
+            sa.String(500),
+            nullable=True,
+            comment="Motivo cancellazione (testo libero)",
+        ),
     )
 
     # Indice per query analytics (dashboard)
@@ -64,14 +84,22 @@ def upgrade() -> None:
     # Tenant feature flag + google_review_url
     op.add_column(
         "clients",
-        sa.Column("feature_feedback", sa.Boolean(), nullable=False,
-                  server_default=sa.text("false"),
-                  comment="Se true, il worker feedback_dispatch invia richieste post-visita"),
+        sa.Column(
+            "feature_feedback",
+            sa.Boolean(),
+            nullable=False,
+            server_default=sa.text("false"),
+            comment="Se true, il worker feedback_dispatch invia richieste post-visita",
+        ),
     )
     op.add_column(
         "clients",
-        sa.Column("google_review_url", sa.String(500), nullable=True,
-                  comment="URL recensione Google da includere nel messaggio feedback"),
+        sa.Column(
+            "google_review_url",
+            sa.String(500),
+            nullable=True,
+            comment="URL recensione Google da includere nel messaggio feedback",
+        ),
     )
 
 

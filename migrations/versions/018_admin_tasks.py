@@ -8,8 +8,8 @@ Creata quando viene approvato un intake con canali WhatsApp:
 Utilizzata anche per future task operative (es. revisione account, scadenze).
 """
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 from sqlalchemy.dialects.postgresql import UUID
 
 revision = "018_admin_tasks"

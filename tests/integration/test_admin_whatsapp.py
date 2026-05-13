@@ -12,12 +12,13 @@ Endpoints covered:
 Tests use DB-backed tenant created in a fixture (real SQLite-compatible flow
 avoided — we monkeypatch _load_client_for_wa instead for speed and isolation).
 """
+
 from __future__ import annotations
 
 import types
 import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone, timedelta
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -77,6 +78,7 @@ def admin_stubs(monkeypatch):
     async def fake_load_client(tenant_id: str):
         if tenant_id != _TENANT_ID:
             from fastapi import HTTPException
+
             raise HTTPException(status_code=404, detail="Tenant not found")
         return state["client"]
 
@@ -116,6 +118,7 @@ def admin_stubs(monkeypatch):
 
 async def _call(method: str, path: str, *, json_body=None) -> object:
     from httpx import ASGITransport, AsyncClient
+
     from app.main import create_app
 
     app = create_app()
@@ -129,6 +132,7 @@ async def _call(method: str, path: str, *, json_body=None) -> object:
 
 
 # ── GET status ────────────────────────────────────────────────────────────────
+
 
 @pytest.mark.asyncio
 async def test_status_unconfigured_tenant(admin_stubs):
@@ -145,7 +149,7 @@ async def test_status_unconfigured_tenant(admin_stubs):
 @pytest.mark.asyncio
 async def test_status_with_snooze(admin_stubs):
     """Status shows off_snooze when snooze_until is in the future."""
-    snooze = datetime.now(timezone.utc) + timedelta(hours=2)
+    snooze = datetime.now(UTC) + timedelta(hours=2)
     admin_stubs["client"] = _make_client(
         sofia_whatsapp_snooze_until=snooze,
         whatsapp_enabled=True,
@@ -167,6 +171,7 @@ async def test_status_404_unknown_tenant(admin_stubs):
 
 
 # ── PATCH sofia ───────────────────────────────────────────────────────────────
+
 
 @pytest.mark.asyncio
 async def test_patch_sofia_active_false(admin_stubs):
@@ -235,9 +240,7 @@ async def test_patch_sofia_overlapping_hours_422(admin_stubs):
 @pytest.mark.asyncio
 async def test_patch_sofia_valid_crossnight_hours_200(admin_stubs):
     """PATCH with valid cross-midnight schedule returns 200."""
-    crossnight = {
-        "friday": [{"start": "18:00", "end": "10:00", "next_day": True}]
-    }
+    crossnight = {"friday": [{"start": "18:00", "end": "10:00", "next_day": True}]}
     r = await _call(
         "patch",
         f"/v1/admin/tenants/{_TENANT_ID}/whatsapp/sofia",
@@ -247,6 +250,7 @@ async def test_patch_sofia_valid_crossnight_hours_200(admin_stubs):
 
 
 # ── POST snooze ───────────────────────────────────────────────────────────────
+
 
 @pytest.mark.asyncio
 async def test_snooze_sets_until(admin_stubs):
@@ -286,10 +290,11 @@ async def test_snooze_duration_zero_422(admin_stubs):
 
 # ── DELETE snooze ─────────────────────────────────────────────────────────────
 
+
 @pytest.mark.asyncio
 async def test_delete_snooze_clears_until(admin_stubs):
     """DELETE snooze executes UPDATE and returns current status."""
-    snooze = datetime.now(timezone.utc) + timedelta(hours=1)
+    snooze = datetime.now(UTC) + timedelta(hours=1)
     admin_stubs["client"] = _make_client(sofia_whatsapp_snooze_until=snooze)
     r = await _call("delete", f"/v1/admin/tenants/{_TENANT_ID}/whatsapp/snooze")
     assert r.status_code == 200, r.text
@@ -297,6 +302,7 @@ async def test_delete_snooze_clears_until(admin_stubs):
 
 
 # ── POST connect ──────────────────────────────────────────────────────────────
+
 
 @pytest.mark.asyncio
 async def test_connect_coexistence(admin_stubs):
@@ -344,8 +350,9 @@ async def test_connect_invalid_mode_422(admin_stubs):
 @pytest.mark.asyncio
 async def test_connect_duplicate_phone_id_409(admin_stubs, monkeypatch):
     """phone_number_id already registered to another tenant → 409."""
-    import app.routers.admin as admin_module
     from contextlib import asynccontextmanager
+
+    import app.routers.admin as admin_module
 
     existing_client = _make_client(tenant_id=str(uuid.uuid4()))
 
@@ -375,6 +382,7 @@ async def test_connect_duplicate_phone_id_409(admin_stubs, monkeypatch):
 
 # ── POST disconnect ───────────────────────────────────────────────────────────
 
+
 @pytest.mark.asyncio
 async def test_disconnect_sets_enabled_false(admin_stubs):
     """POST disconnect sets whatsapp_enabled=False, keeps phone_number_id."""
@@ -393,10 +401,12 @@ async def test_disconnect_sets_enabled_false(admin_stubs):
 
 # ── Auth ──────────────────────────────────────────────────────────────────────
 
+
 @pytest.mark.asyncio
 async def test_status_no_auth_returns_401(admin_stubs):
     """Missing admin secret returns 401."""
     from httpx import ASGITransport, AsyncClient
+
     from app.main import create_app
 
     app = create_app()

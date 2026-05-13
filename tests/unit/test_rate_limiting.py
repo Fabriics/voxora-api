@@ -7,12 +7,12 @@ Covers:
   - Fail-open when Redis raises.
   - The HTTP middleware emits 429 once the IP bucket is exhausted.
 """
+
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 
 import pytest
-
 
 # ── rate_limit_check ─────────────────────────────────────────────────────────
 
@@ -27,8 +27,10 @@ async def test_rate_limit_check_allows_below_threshold(monkeypatch):
     class FakePipe:
         def incr(self, key):
             return self
+
         def expire(self, key, ttl):
             return self
+
         async def execute(self):
             state["count"] += 1
             return [state["count"], 1]
@@ -50,8 +52,10 @@ async def test_rate_limit_check_denies_above_threshold(monkeypatch):
     class FakePipe:
         def incr(self, key):
             return self
+
         def expire(self, key, ttl):
             return self
+
         async def execute(self):
             # Simulate the bucket already saturated.
             return [11, 1]
@@ -74,8 +78,10 @@ async def test_rate_limit_check_fails_open_on_redis_error(monkeypatch):
     class BrokenPipe:
         def incr(self, key):
             return self
+
         def expire(self, key, ttl):
             return self
+
         async def execute(self):
             raise ConnectionError("redis is gone")
 
@@ -95,8 +101,9 @@ async def test_rate_limit_check_fails_open_on_redis_error(monkeypatch):
 async def test_middleware_returns_429_when_ip_bucket_exhausted(monkeypatch):
     """The /v1/ middleware in app.main returns 429 when rate_limit_check
     reports allowed=False for the IP key."""
-    import app.main as main_module
     from httpx import ASGITransport, AsyncClient
+
+    import app.main as main_module
 
     # First call (tenant key extraction) → allowed; IP key → denied.
     calls = {"by_key": []}
@@ -123,8 +130,9 @@ async def test_middleware_returns_429_when_ip_bucket_exhausted(monkeypatch):
 @pytest.mark.asyncio
 async def test_middleware_skips_health_endpoints(monkeypatch):
     """Health/ready paths must NOT consult the rate limiter."""
-    import app.main as main_module
     from httpx import ASGITransport, AsyncClient
+
+    import app.main as main_module
 
     rl_calls = {"n": 0}
 

@@ -4,13 +4,11 @@ Integration tests — full HTTP layer with mocked external services.
 
 from __future__ import annotations
 
-import json
 import pytest
 from httpx import AsyncClient
 
 
 class TestHealthEndpoints:
-
     @pytest.mark.asyncio
     async def test_health_returns_200(self, async_client: AsyncClient):
         r = await async_client.get("/health")
@@ -38,6 +36,7 @@ class TestHealthEndpoints:
         """Fix C8: /ready must check both DB and Redis, both up → 200."""
         from contextlib import asynccontextmanager
         from unittest.mock import AsyncMock, MagicMock
+
         import app.routers.health as health_module
 
         @asynccontextmanager
@@ -59,12 +58,11 @@ class TestHealthEndpoints:
         assert body["checks"]["redis"] == "ok"
 
     @pytest.mark.asyncio
-    async def test_ready_returns_503_when_redis_down(
-        self, async_client: AsyncClient, monkeypatch
-    ):
+    async def test_ready_returns_503_when_redis_down(self, async_client: AsyncClient, monkeypatch):
         """Fix C8: Redis failure must turn /ready into 503 (was 200 pre-fix)."""
         from contextlib import asynccontextmanager
         from unittest.mock import AsyncMock, MagicMock
+
         import app.routers.health as health_module
 
         @asynccontextmanager
@@ -93,6 +91,7 @@ class TestHealthEndpoints:
         import asyncio
         from contextlib import asynccontextmanager
         from unittest.mock import AsyncMock, MagicMock
+
         import app.routers.health as health_module
 
         @asynccontextmanager
@@ -121,12 +120,15 @@ class TestHealthEndpoints:
 
 
 class TestOwnerApproval:
-
     @pytest.mark.asyncio
     async def test_invalid_action_returns_400(self, async_client: AsyncClient):
         r = await async_client.get(
             "/v1/webhook/owner-approval",
-            params={"token": "tok", "action": "delete", "tid": "00000000-0000-0000-0000-000000000001"},
+            params={
+                "token": "tok",
+                "action": "delete",
+                "tid": "00000000-0000-0000-0000-000000000001",
+            },
         )
         assert r.status_code == 400
 
@@ -139,9 +141,7 @@ class TestOwnerApproval:
         assert r.status_code == 400
 
     @pytest.mark.asyncio
-    async def test_missing_token_returns_404(
-        self, async_client: AsyncClient, mock_db_session
-    ):
+    async def test_missing_token_returns_404(self, async_client: AsyncClient, mock_db_session):
         """Non-existent token must return 404 (mocked session returns None)."""
         r = await async_client.get(
             "/v1/webhook/owner-approval",

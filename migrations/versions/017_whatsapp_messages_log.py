@@ -12,8 +12,8 @@ Colonne:
                     non ha sempre un wamid restituito)
 """
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 from sqlalchemy.dialects.postgresql import UUID
 
 revision = "017_whatsapp_messages_log"
@@ -37,15 +37,19 @@ def upgrade() -> None:
             sa.ForeignKey("clients.id", ondelete="CASCADE"),
             nullable=False,
         ),
-        sa.Column("direction", sa.String(10), nullable=False,
-                  comment="'inbound' | 'outbound'"),
+        sa.Column("direction", sa.String(10), nullable=False, comment="'inbound' | 'outbound'"),
         sa.Column("from_number", sa.String(30), nullable=False),
         sa.Column("to_number", sa.String(30), nullable=False),
         sa.Column("body", sa.Text, nullable=False),
-        sa.Column("sent_by", sa.String(20), nullable=False,
-                  comment="'patient' | 'sofia' | 'human'"),
-        sa.Column("meta_message_id", sa.String(100), nullable=True,
-                  comment="Meta wamid — nullable for outbound where wamid may be absent"),
+        sa.Column(
+            "sent_by", sa.String(20), nullable=False, comment="'patient' | 'sofia' | 'human'"
+        ),
+        sa.Column(
+            "meta_message_id",
+            sa.String(100),
+            nullable=True,
+            comment="Meta wamid — nullable for outbound where wamid may be absent",
+        ),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),

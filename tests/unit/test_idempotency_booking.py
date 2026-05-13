@@ -8,18 +8,19 @@ Two regressions guarded:
   R2: An IntegrityError on duplicate INSERT must NOT bubble up as a 500.
       Instead the existing booking is recovered and returned (idempotent).
 """
+
 from __future__ import annotations
 
 import types
 import uuid
 from contextlib import asynccontextmanager
+from datetime import UTC
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from sqlalchemy.exc import IntegrityError
 
 from app.models.tenant import Booking, Reservation
-
 
 TENANT_ID = uuid.UUID("11111111-1111-1111-1111-111111111111")
 SERVICE_ID = uuid.UUID("22222222-2222-2222-2222-222222222222")
@@ -41,8 +42,9 @@ def _make_tenant():
 
 
 def _make_reservation():
-    from datetime import datetime, timezone, timedelta
-    now = datetime.now(timezone.utc)
+    from datetime import datetime, timedelta
+
+    now = datetime.now(UTC)
     r = MagicMock(spec=Reservation)
     r.id = RESV_ID
     r.tenant_id = TENANT_ID
@@ -52,8 +54,9 @@ def _make_reservation():
     return r
 
 
-def _patch_chat_dependencies(monkeypatch, *, raise_integrity_on_insert=False,
-                              recovered_booking=None):
+def _patch_chat_dependencies(
+    monkeypatch, *, raise_integrity_on_insert=False, recovered_booking=None
+):
     """Wire chat.py:_tool_create_booking dependencies. Returns state dict."""
     import app.routers.chat as chat_module
 
@@ -101,16 +104,12 @@ def _patch_chat_dependencies(monkeypatch, *, raise_integrity_on_insert=False,
     async def fake_enqueue(*_a, **_k):
         return None
 
-    monkeypatch.setattr(
-        "app.workers.registry.enqueue_job", fake_enqueue, raising=False
-    )
+    monkeypatch.setattr("app.workers.registry.enqueue_job", fake_enqueue, raising=False)
 
     async def fake_gcal(*_a, **_k):
         return True
 
-    monkeypatch.setattr(
-        chat_module._scheduler, "write_booking_to_google_calendar", fake_gcal
-    )
+    monkeypatch.setattr(chat_module._scheduler, "write_booking_to_google_calendar", fake_gcal)
     return state
 
 
@@ -132,8 +131,9 @@ async def test_idempotency_key_uses_session_and_reservation_id(monkeypatch):
 
     booking_inserts = [o for o in state["inserts"] if isinstance(o, Booking)]
     assert len(booking_inserts) == 1
-    assert booking_inserts[0].idempotency_key == f"booking:sess-abc:{RESV_ID}", \
-        f"got {booking_inserts[0].idempotency_key!r}"
+    assert (
+        booking_inserts[0].idempotency_key == f"booking:sess-abc:{RESV_ID}"
+    ), f"got {booking_inserts[0].idempotency_key!r}"
 
 
 # ── Integrity collision recovery ──────────────────────────────────────────────
@@ -149,7 +149,7 @@ async def test_integrity_error_recovers_existing_booking(monkeypatch):
     existing.id = uuid.uuid4()
     existing.idempotency_key = f"booking:sess-abc:{RESV_ID}"
 
-    state = _patch_chat_dependencies(
+    _ = _patch_chat_dependencies(
         monkeypatch,
         raise_integrity_on_insert=True,
         recovered_booking=existing,
@@ -164,8 +164,9 @@ async def test_integrity_error_recovers_existing_booking(monkeypatch):
 
     # User-facing message must indicate confirmation, not a generic error.
     assert msg, "expected non-empty user message on idempotent retry"
-    assert "errore" not in msg.lower() and "problema" not in msg.lower(), \
-        f"idempotent retry must return success, got: {msg}"
+    assert (
+        "errore" not in msg.lower() and "problema" not in msg.lower()
+    ), f"idempotent retry must return success, got: {msg}"
 
 
 @pytest.mark.asyncio
@@ -174,7 +175,7 @@ async def test_integrity_error_without_recovery_reraises(monkeypatch):
     invariant), the error must bubble up — not be silently swallowed."""
     import app.routers.chat as chat_module
 
-    state = _patch_chat_dependencies(
+    _ = _patch_chat_dependencies(
         monkeypatch,
         raise_integrity_on_insert=True,
         recovered_booking=None,  # nothing to recover

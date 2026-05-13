@@ -11,7 +11,7 @@ Il campo `google_review_url` (nome storico) ora ospita qualsiasi URL di recensio
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select, update
 
@@ -37,7 +37,7 @@ async def run_feedback_dispatch() -> None:
     - feature_feedback attiva per il tenant
     - review_url configurato (altrimenti il messaggio non avrebbe valore)
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     cutoff_recent = now - timedelta(hours=2)
     cutoff_old = now - timedelta(hours=48)
 
@@ -57,21 +57,18 @@ async def run_feedback_dispatch() -> None:
 
     logger.info("feedback_dispatch_found", count=len(rows))
 
-    for booking, tenant, service in rows:
+    for booking, tenant, _service in rows:
         if not booking.patient_phone:
             continue
 
         # Link recensione (richiesto per inviare)
         review_url = (getattr(tenant, "google_review_url", "") or "").strip()
         if not review_url:
-            logger.info("feedback_skipped_no_url",
-                       booking_id=str(booking.id), tenant=tenant.slug)
+            logger.info("feedback_skipped_no_url", booking_id=str(booking.id), tenant=tenant.slug)
             # Marca come inviato comunque per non riprovare ogni 10 min
             async with get_session(tenant_id=tenant.id) as session:
                 await session.execute(
-                    update(Booking)
-                    .where(Booking.id == booking.id)
-                    .values(feedback_sent_at=now)
+                    update(Booking).where(Booking.id == booking.id).values(feedback_sent_at=now)
                 )
             continue
 
@@ -86,17 +83,15 @@ async def run_feedback_dispatch() -> None:
         )
 
         result = await wa_service.send_whatsapp(
-            booking.patient_phone, message,
+            booking.patient_phone,
+            message,
             tenant_slug=getattr(tenant, "slug", ""),
         )
         if result.success:
             async with get_session(tenant_id=tenant.id) as session:
                 await session.execute(
-                    update(Booking)
-                    .where(Booking.id == booking.id)
-                    .values(feedback_sent_at=now)
+                    update(Booking).where(Booking.id == booking.id).values(feedback_sent_at=now)
                 )
             logger.info("feedback_sent", booking_id=str(booking.id))
         else:
-            logger.error("feedback_send_failed",
-                        booking_id=str(booking.id), error=result.error)
+            logger.error("feedback_send_failed", booking_id=str(booking.id), error=result.error)

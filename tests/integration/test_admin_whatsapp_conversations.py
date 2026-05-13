@@ -8,13 +8,14 @@ Endpoints covered:
 Tests stub get_session and _load_client_for_wa to avoid DB; inject
 WhatsAppMessage-like rows directly through the fake session.
 """
+
 from __future__ import annotations
 
 import types
 import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone, timedelta
-from unittest.mock import AsyncMock, MagicMock, patch
+from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -34,7 +35,7 @@ def _make_msg(
     meta_message_id: str | None = None,
     minutes_ago: int = 0,
 ) -> types.SimpleNamespace:
-    ts = datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)
+    ts = datetime.now(UTC) - timedelta(minutes=minutes_ago)
     return types.SimpleNamespace(
         id=uuid.uuid4(),
         tenant_id=uuid.UUID(_TENANT_ID),
@@ -50,6 +51,7 @@ def _make_msg(
 
 async def _call(method: str, path: str, *, params: dict | None = None) -> object:
     from httpx import ASGITransport, AsyncClient
+
     from app.main import create_app
 
     app = create_app()
@@ -79,14 +81,17 @@ def _make_fake_session(rows_by_call: list):
             call_index["i"] += 1
             r = MagicMock()
 
-            if idx < len(rows_by_call):
-                data = rows_by_call[idx]
-            else:
-                data = []
+            data = rows_by_call[idx] if idx < len(rows_by_call) else []
 
             # Support .all(), .first(), .scalars().all()
             r.all = MagicMock(return_value=data if isinstance(data, list) else [data])
-            r.first = MagicMock(return_value=data[0] if isinstance(data, list) and data else data if not isinstance(data, list) else None)
+            r.first = MagicMock(
+                return_value=data[0]
+                if isinstance(data, list) and data
+                else data
+                if not isinstance(data, list)
+                else None
+            )
             scalars_mock = MagicMock()
             scalars_mock.all = MagicMock(return_value=data if isinstance(data, list) else [data])
             r.scalars = MagicMock(return_value=scalars_mock)
@@ -100,6 +105,7 @@ def _make_fake_session(rows_by_call: list):
 
 
 # ── GET /conversations ────────────────────────────────────────────────────────
+
 
 @pytest.mark.asyncio
 async def test_conversations_empty_returns_ok(monkeypatch):
@@ -134,8 +140,7 @@ async def test_conversations_single_patient(monkeypatch):
     )
 
     monkeypatch.setattr(
-        admin_module, "get_session",
-        _make_fake_session([[grouped_row], [last_msg_row]])
+        admin_module, "get_session", _make_fake_session([[grouped_row], [last_msg_row]])
     )
 
     r = await _call("get", f"/v1/admin/tenants/{_TENANT_ID}/whatsapp/conversations")
@@ -159,7 +164,7 @@ async def test_conversations_long_body_truncated(monkeypatch):
     grouped_row = types.SimpleNamespace(
         patient_phone=_PATIENT_A,
         message_count=1,
-        last_updated=datetime.now(timezone.utc),
+        last_updated=datetime.now(UTC),
     )
     last_msg_row = types.SimpleNamespace(
         body=long_body,
@@ -168,8 +173,7 @@ async def test_conversations_long_body_truncated(monkeypatch):
     )
 
     monkeypatch.setattr(
-        admin_module, "get_session",
-        _make_fake_session([[grouped_row], [last_msg_row]])
+        admin_module, "get_session", _make_fake_session([[grouped_row], [last_msg_row]])
     )
 
     r = await _call("get", f"/v1/admin/tenants/{_TENANT_ID}/whatsapp/conversations")
@@ -190,20 +194,21 @@ async def test_conversations_cursor_pagination(monkeypatch):
     """next_cursor is set when rows == limit."""
     import app.routers.admin as admin_module
 
-    ts = datetime.now(timezone.utc)
+    ts = datetime.now(UTC)
     grouped_rows = [
         types.SimpleNamespace(patient_phone=f"+3933300000{i}", message_count=1, last_updated=ts)
         for i in range(50)
     ]
     last_msg_rows = [
-        types.SimpleNamespace(body="ok", direction="inbound", sent_by="patient")
-        for _ in range(50)
+        types.SimpleNamespace(body="ok", direction="inbound", sent_by="patient") for _ in range(50)
     ]
 
     call_queue = [grouped_rows] + [[row] for row in last_msg_rows]
     monkeypatch.setattr(admin_module, "get_session", _make_fake_session(call_queue))
 
-    r = await _call("get", f"/v1/admin/tenants/{_TENANT_ID}/whatsapp/conversations", params={"limit": 50})
+    r = await _call(
+        "get", f"/v1/admin/tenants/{_TENANT_ID}/whatsapp/conversations", params={"limit": 50}
+    )
     assert r.status_code == 200
     body = r.json()
     assert body["next_cursor"] is not None
@@ -214,18 +219,19 @@ async def test_conversations_no_cursor_when_less_than_limit(monkeypatch):
     """next_cursor is None when rows < limit."""
     import app.routers.admin as admin_module
 
-    ts = datetime.now(timezone.utc)
+    ts = datetime.now(UTC)
     grouped_rows = [
         types.SimpleNamespace(patient_phone=_PATIENT_A, message_count=1, last_updated=ts)
     ]
     last_msg_row = types.SimpleNamespace(body="hi", direction="inbound", sent_by="patient")
 
     monkeypatch.setattr(
-        admin_module, "get_session",
-        _make_fake_session([grouped_rows, [last_msg_row]])
+        admin_module, "get_session", _make_fake_session([grouped_rows, [last_msg_row]])
     )
 
-    r = await _call("get", f"/v1/admin/tenants/{_TENANT_ID}/whatsapp/conversations", params={"limit": 50})
+    r = await _call(
+        "get", f"/v1/admin/tenants/{_TENANT_ID}/whatsapp/conversations", params={"limit": 50}
+    )
     assert r.status_code == 200
     assert r.json()["next_cursor"] is None
 
@@ -249,6 +255,7 @@ async def test_conversations_invalid_cursor_422(monkeypatch):
 async def test_conversations_no_auth_401():
     """Missing admin secret returns 401."""
     from httpx import ASGITransport, AsyncClient
+
     from app.main import create_app
 
     app = create_app()
@@ -258,6 +265,7 @@ async def test_conversations_no_auth_401():
 
 
 # ── GET /conversations/{patient_phone} ────────────────────────────────────────
+
 
 @pytest.mark.asyncio
 async def test_conversation_detail_empty(monkeypatch):
@@ -285,7 +293,14 @@ async def test_conversation_detail_returns_messages(monkeypatch):
 
     msgs = [
         _make_msg(body="Ciao", direction="inbound", sent_by="patient", minutes_ago=10),
-        _make_msg(body="Buongiorno!", direction="outbound", from_number="+390000000001", to_number=_PATIENT_A, sent_by="sofia", minutes_ago=9),
+        _make_msg(
+            body="Buongiorno!",
+            direction="outbound",
+            from_number="+390000000001",
+            to_number=_PATIENT_A,
+            sent_by="sofia",
+            minutes_ago=9,
+        ),
         _make_msg(body="Grazie", direction="inbound", sent_by="patient", minutes_ago=8),
     ]
 
@@ -344,11 +359,10 @@ async def test_conversation_detail_invalid_tenant_422(monkeypatch):
 async def test_conversation_detail_no_auth_401():
     """Missing admin secret returns 401."""
     from httpx import ASGITransport, AsyncClient
+
     from app.main import create_app
 
     app = create_app()
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        r = await client.get(
-            f"/v1/admin/tenants/{_TENANT_ID}/whatsapp/conversations/{_PATIENT_A}"
-        )
+        r = await client.get(f"/v1/admin/tenants/{_TENANT_ID}/whatsapp/conversations/{_PATIENT_A}")
     assert r.status_code == 401

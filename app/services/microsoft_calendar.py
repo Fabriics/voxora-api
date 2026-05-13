@@ -17,7 +17,7 @@ Reference:
 from __future__ import annotations
 
 import urllib.parse
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from typing import Any
 
 import httpx
@@ -27,11 +27,12 @@ from app.core.logging import get_logger
 
 logger = get_logger(__name__)
 
-_AUTH_BASE   = "https://login.microsoftonline.com/common/oauth2/v2.0"
-_GRAPH_BASE  = "https://graph.microsoft.com/v1.0"
+_AUTH_BASE = "https://login.microsoftonline.com/common/oauth2/v2.0"
+_GRAPH_BASE = "https://graph.microsoft.com/v1.0"
 
 
 # ── OAuth helpers ──────────────────────────────────────────────────────────────
+
 
 def get_auth_url(state: str) -> str:
     """
@@ -39,9 +40,9 @@ def get_auth_url(state: str) -> str:
 
     state should be a CSRF nonce from oauth_state.generate_oauth_state().
     """
-    client_id    = settings.microsoft_oauth_client_id
+    client_id = settings.microsoft_oauth_client_id
     redirect_uri = settings.microsoft_oauth_redirect_uri
-    scopes       = settings.microsoft_oauth_scopes
+    scopes = settings.microsoft_oauth_scopes
 
     if not client_id or not redirect_uri:
         raise ValueError(
@@ -50,12 +51,12 @@ def get_auth_url(state: str) -> str:
         )
 
     params = {
-        "client_id":     client_id,
-        "redirect_uri":  redirect_uri,
+        "client_id": client_id,
+        "redirect_uri": redirect_uri,
         "response_type": "code",
-        "scope":         scopes,
+        "scope": scopes,
         "response_mode": "query",
-        "state":         state,
+        "state": state,
     }
     return f"{_AUTH_BASE}/authorize?" + urllib.parse.urlencode(params)
 
@@ -73,12 +74,12 @@ async def exchange_code_for_tokens(code: str) -> dict[str, Any]:
         r = await client.post(
             f"{_AUTH_BASE}/token",
             data={
-                "client_id":     settings.microsoft_oauth_client_id,
+                "client_id": settings.microsoft_oauth_client_id,
                 "client_secret": settings.microsoft_oauth_client_secret,
-                "redirect_uri":  settings.microsoft_oauth_redirect_uri,
-                "code":          code,
-                "grant_type":    "authorization_code",
-                "scope":         settings.microsoft_oauth_scopes,
+                "redirect_uri": settings.microsoft_oauth_redirect_uri,
+                "code": code,
+                "grant_type": "authorization_code",
+                "scope": settings.microsoft_oauth_scopes,
             },
         )
 
@@ -105,12 +106,12 @@ async def refresh_access_token(refresh_token: str) -> dict[str, Any]:
         r = await client.post(
             f"{_AUTH_BASE}/token",
             data={
-                "client_id":     settings.microsoft_oauth_client_id,
+                "client_id": settings.microsoft_oauth_client_id,
                 "client_secret": settings.microsoft_oauth_client_secret,
-                "redirect_uri":  settings.microsoft_oauth_redirect_uri,
+                "redirect_uri": settings.microsoft_oauth_redirect_uri,
                 "refresh_token": refresh_token,
-                "grant_type":    "refresh_token",
-                "scope":         settings.microsoft_oauth_scopes,
+                "grant_type": "refresh_token",
+                "scope": settings.microsoft_oauth_scopes,
             },
         )
 
@@ -145,6 +146,7 @@ async def get_primary_calendar_id(access_token: str) -> str:
 
 # ── Calendar operations ───────────────────────────────────────────────────────
 
+
 async def list_events(
     access_token: str,
     calendar_id: str,
@@ -157,7 +159,7 @@ async def list_events(
     Returns a list of Graph event objects.
     """
     start_str = start.strftime("%Y-%m-%dT%H:%M:%SZ")
-    end_str   = end.strftime("%Y-%m-%dT%H:%M:%SZ")
+    end_str = end.strftime("%Y-%m-%dT%H:%M:%SZ")
 
     url = (
         f"{_GRAPH_BASE}/me/calendars/{calendar_id}/events"
@@ -173,9 +175,9 @@ async def list_events(
             if r.status_code != 200:
                 logger.error("microsoft_list_events_failed", status=r.status_code)
                 break
-            data  = r.json()
+            data = r.json()
             events.extend(data.get("value", []))
-            url   = data.get("@odata.nextLink")  # pagination
+            url = data.get("@odata.nextLink")  # pagination
 
     return events
 
@@ -215,7 +217,7 @@ async def create_event(
             f"{_GRAPH_BASE}/me/calendars/{calendar_id}/events",
             headers={
                 "Authorization": f"Bearer {access_token}",
-                "Content-Type":  "application/json",
+                "Content-Type": "application/json",
             },
             json=payload,
         )

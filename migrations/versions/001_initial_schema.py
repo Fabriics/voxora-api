@@ -44,8 +44,10 @@ def upgrade() -> None:
     # and use dollar-quoted string literals to neutralise any quote characters.
     # Defence-in-depth: reject passwords containing dollar signs which would
     # break the dollar-quoted form.
-    for label, pwd in (("VOXORA_APP_DB_PASSWORD", voxora_app_pwd),
-                       ("VOXORA_ADMIN_DB_PASSWORD", voxora_admin_pwd)):
+    for label, pwd in (
+        ("VOXORA_APP_DB_PASSWORD", voxora_app_pwd),
+        ("VOXORA_ADMIN_DB_PASSWORD", voxora_admin_pwd),
+    ):
         if "$" in pwd or "\x00" in pwd:
             raise RuntimeError(
                 f"{label} contains an unsupported character ('$' or NUL). "
@@ -64,14 +66,16 @@ def upgrade() -> None:
     """)
 
     # ── Extensions ────────────────────────────────────────────────────────────
-    op.execute("CREATE EXTENSION IF NOT EXISTS \"uuid-ossp\"")
+    op.execute('CREATE EXTENSION IF NOT EXISTS "uuid-ossp"')
     op.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto")
-    op.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")   # fuzzy text search
+    op.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")  # fuzzy text search
 
     # ── clients ───────────────────────────────────────────────────────────────
     op.create_table(
         "clients",
-        sa.Column("id", UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
+        sa.Column(
+            "id", UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")
+        ),
         sa.Column("name", sa.String(255), nullable=False),
         sa.Column("slug", sa.String(100), nullable=False),
         sa.Column("to_number", sa.String(20), nullable=False),
@@ -84,8 +88,18 @@ def upgrade() -> None:
         sa.Column("feature_reminders", sa.Boolean, nullable=False, server_default="true"),
         sa.Column("owner_approval_timeout_hours", sa.Integer, nullable=False, server_default="2"),
         # Timestamps
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
     )
     op.create_unique_constraint("uq_clients_slug", "clients", ["slug"])
     op.create_unique_constraint("uq_clients_to_number", "clients", ["to_number"])
@@ -95,15 +109,27 @@ def upgrade() -> None:
     # ── services ──────────────────────────────────────────────────────────────
     op.create_table(
         "services",
-        sa.Column("id", UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
+        sa.Column(
+            "id", UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")
+        ),
         sa.Column("tenant_id", UUID(as_uuid=True), sa.ForeignKey("clients.id"), nullable=False),
         sa.Column("name", sa.String(255), nullable=False),
         sa.Column("slug", sa.String(100), nullable=False),
         sa.Column("cal_event_type_id", sa.Integer, nullable=False),
         sa.Column("duration_min", sa.Integer, nullable=False, server_default="30"),
         sa.Column("is_active", sa.Boolean, nullable=False, server_default="true"),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
     )
     op.create_index("ix_services_tenant_id", "services", ["tenant_id"])
     op.create_index("ix_services_slug", "services", ["tenant_id", "slug"])
@@ -121,7 +147,9 @@ def upgrade() -> None:
     # ── reservations ──────────────────────────────────────────────────────────
     op.create_table(
         "reservations",
-        sa.Column("id", UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
+        sa.Column(
+            "id", UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")
+        ),
         sa.Column("tenant_id", UUID(as_uuid=True), sa.ForeignKey("clients.id"), nullable=False),
         sa.Column("service_id", UUID(as_uuid=True), sa.ForeignKey("services.id"), nullable=False),
         sa.Column("reservation_uid", sa.String(255), nullable=False),
@@ -130,8 +158,18 @@ def upgrade() -> None:
         sa.Column("session_id", sa.String(255)),
         sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("status", sa.String(50), nullable=False, server_default="active"),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
     )
     op.create_unique_constraint("uq_reservations_uid", "reservations", ["reservation_uid"])
     op.create_index("ix_reservations_tenant_id", "reservations", ["tenant_id"])
@@ -150,7 +188,9 @@ def upgrade() -> None:
     # ── bookings ──────────────────────────────────────────────────────────────
     op.create_table(
         "bookings",
-        sa.Column("id", UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
+        sa.Column(
+            "id", UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")
+        ),
         sa.Column("tenant_id", UUID(as_uuid=True), sa.ForeignKey("clients.id"), nullable=False),
         sa.Column("service_id", UUID(as_uuid=True), sa.ForeignKey("services.id"), nullable=False),
         sa.Column("status", sa.String(50), nullable=False, server_default="confirmed"),
@@ -175,15 +215,27 @@ def upgrade() -> None:
         sa.Column("reminder_sent_at", sa.DateTime(timezone=True)),
         sa.Column("feedback_sent_at", sa.DateTime(timezone=True)),
         # Timestamps
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
     )
     op.create_unique_constraint("uq_bookings_external_uid", "bookings", ["external_booking_uid"])
     op.create_unique_constraint("uq_bookings_idempotency", "bookings", ["idempotency_key"])
     op.create_index("ix_bookings_tenant_id", "bookings", ["tenant_id"])
     op.create_index("ix_bookings_status", "bookings", ["tenant_id", "status"])
     op.create_index("ix_bookings_start", "bookings", ["tenant_id", "start_iso_utc"])
-    op.create_index("ix_bookings_reminder", "bookings", ["reminder_sent_at", "status", "start_iso_utc"])
+    op.create_index(
+        "ix_bookings_reminder", "bookings", ["reminder_sent_at", "status", "start_iso_utc"]
+    )
     op.create_index("ix_bookings_approval_token", "bookings", ["owner_approval_token"])
 
     op.execute("ALTER TABLE bookings ENABLE ROW LEVEL SECURITY")
@@ -227,4 +279,4 @@ def downgrade() -> None:
     op.drop_table("clients")
     op.execute("DROP EXTENSION IF EXISTS pg_trgm")
     op.execute("DROP EXTENSION IF EXISTS pgcrypto")
-    op.execute("DROP EXTENSION IF EXISTS \"uuid-ossp\"")
+    op.execute('DROP EXTENSION IF EXISTS "uuid-ossp"')

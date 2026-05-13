@@ -17,8 +17,8 @@ Compatibilità: i vecchi campi sofia_whatsapp_enabled/start/end/days e
 whatsapp_number_type restano invariati (non vengono rimossi in questa migration).
 """
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
 revision = "016_whatsapp_multi_mode"

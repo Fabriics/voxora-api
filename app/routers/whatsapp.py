@@ -28,6 +28,7 @@ PARITÀ FEATURE con chat.py:
   ✅ Signature HMAC Twilio
   ✅ Stesso system prompt Sofia adattato per testo
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -35,31 +36,27 @@ import hmac
 import json
 import time
 import uuid
-from datetime import datetime, timedelta, timezone
-from typing import Any
+from datetime import UTC, datetime, timedelta
 
-import httpx
-from fastapi import APIRouter, Header, HTTPException, Request, status
+import pytz as _pytz
+from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
+from sqlalchemy import select
 
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.db import get_session
-from app.models.tenant import Booking, Reservation, Service, WhatsAppMessage
+from app.models.tenant import Booking, WhatsAppMessage
 from app.services import meta_whatsapp as wa_service
 from app.services.sofia_schedule import is_sofia_active_now
-from app.services.tenant import TenantNotFoundError, TenantWithServices, get_tenant
-
-import pytz as _pytz
-from dateutil import parser as _dtparser
-from sqlalchemy import select, update
+from app.services.tenant import TenantWithServices, get_tenant
 
 logger = get_logger(__name__)
 router = APIRouter(tags=["whatsapp"])
 
 # ── Constants ─────────────────────────────────────────────────────────────────
-SESSION_TTL_SECONDS = 1800       # 30 minuti di inattività resetta la sessione
-MAX_HISTORY = 20                 # messaggi massimi nella history
+SESSION_TTL_SECONDS = 1800  # 30 minuti di inattività resetta la sessione
+MAX_HISTORY = 20  # messaggi massimi nella history
 MAX_TOKENS = 2048
 CHAT_MODEL = "claude-sonnet-4-5"
 ANTHROPIC_API_URL = "https://api.anthropic.com/v1/messages"
@@ -82,14 +79,15 @@ _WA_PHONE_CACHE_TTL = 60.0
 #  WHATSAPP MESSAGE LOGGER
 # ══════════════════════════════════════════════════════════════════════════════
 
+
 async def _log_wa_message(
     *,
     tenant_id: uuid.UUID,
-    direction: str,           # 'inbound' | 'outbound'
+    direction: str,  # 'inbound' | 'outbound'
     from_number: str,
     to_number: str,
     body: str,
-    sent_by: str,             # 'patient' | 'sofia' | 'human'
+    sent_by: str,  # 'patient' | 'sofia' | 'human'
     meta_message_id: str | None = None,
 ) -> None:
     """
@@ -113,9 +111,7 @@ async def _log_wa_message(
             )
             # Dedup: if wamid already logged, skip silently
             if meta_message_id:
-                stmt = stmt.on_conflict_do_nothing(
-                    index_elements=["meta_message_id"]
-                )
+                stmt = stmt.on_conflict_do_nothing(index_elements=["meta_message_id"])
             await session.execute(stmt)
             await session.commit()
     except Exception as exc:
@@ -126,6 +122,7 @@ async def _log_wa_message(
 #  TENANT LOOKUP BY META PHONE NUMBER ID
 # ══════════════════════════════════════════════════════════════════════════════
 
+
 async def _lookup_tenant_by_wa_phone_id(phone_number_id: str) -> TenantWithServices | None:
     """
     Resolve tenant from Meta phone_number_id with 60-second in-process cache.
@@ -134,6 +131,7 @@ async def _lookup_tenant_by_wa_phone_id(phone_number_id: str) -> TenantWithServi
     Returns None if no matching active tenant found.
     """
     import time as _time_mod
+
     from app.models.tenant import Client as _Client
 
     cached_ts, cached_val = _wa_phone_cache.get(phone_number_id, (0.0, None))
@@ -175,6 +173,7 @@ def _invalidate_wa_phone_cache(phone_number_id: str | None = None) -> None:
 # ══════════════════════════════════════════════════════════════════════════════
 #  MAIN WEBHOOK
 # ══════════════════════════════════════════════════════════════════════════════
+
 
 @router.get(
     "/whatsapp/webhook",
@@ -250,8 +249,8 @@ async def whatsapp_incoming(request: Request) -> JSONResponse:
                 )
 
                 # Gestione STOP / opt-out
-                STOP_WORDS = {"stop", "annulla", "cancella", "disiscriviti", "basta", "fine"}
-                if body_text.lower() in STOP_WORDS:
+                stop_words = {"stop", "annulla", "cancella", "disiscriviti", "basta", "fine"}
+                if body_text.lower() in stop_words:
                     await _reset_session(from_number, phone_number_id)
                     continue
 
@@ -322,9 +321,12 @@ async def whatsapp_incoming(request: Request) -> JSONResponse:
                     tenant_id=tenant.id,
                 )
                 if intercepted:
-                    logger.info("wa_auto_reply_handled",
-                               type=intercepted, from_redacted="[REDACTED]",
-                               tenant_id=str(tenant.id))
+                    logger.info(
+                        "wa_auto_reply_handled",
+                        type=intercepted,
+                        from_redacted="[REDACTED]",
+                        tenant_id=str(tenant.id),
+                    )
                     continue
 
                 # Rate limiting
@@ -342,6 +344,7 @@ async def whatsapp_incoming(request: Request) -> JSONResponse:
                 # Meta retry than silently lose the message.
                 try:
                     import arq
+
                     redis_settings = arq.connections.RedisSettings.from_dsn(settings.redis_url)
                     redis_pool = await arq.create_pool(redis_settings)
                     try:
@@ -380,6 +383,7 @@ async def whatsapp_incoming(request: Request) -> JSONResponse:
 #  AUTOMATED REPLY INTERCEPTOR — reminder (1/2) e feedback (1-5)
 # ══════════════════════════════════════════════════════════════════════════════
 
+
 async def _intercept_automated_reply(
     from_number: str,
     body: str,
@@ -400,7 +404,8 @@ async def _intercept_automated_reply(
     # Note: `get_session` and `Booking` are imported at module level. We do
     # NOT re-import here because that shadows the module symbol and breaks
     # monkeypatching in unit tests (Fix C2 test suite).
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime
+
     from sqlalchemy import select
 
     stripped = body.strip()
@@ -412,7 +417,7 @@ async def _intercept_automated_reply(
         return None
     num = int(digit)
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     recent_reminder = now - timedelta(hours=26)  # reminder va a 24h prima
 
     # ── Risposta reminder (1=conferma, 2=cancella) ─────────────────────────
@@ -435,6 +440,7 @@ async def _intercept_automated_reply(
 
         if booking:
             from app.workers.reminder import _process_reply
+
             action = "confirm" if num == 1 else "cancel"
             await _process_reply(from_number, action, tenant_id=tenant_id)
             return "reminder"
@@ -445,6 +451,7 @@ async def _intercept_automated_reply(
 # ══════════════════════════════════════════════════════════════════════════════
 #  CORE PROCESSING
 # ══════════════════════════════════════════════════════════════════════════════
+
 
 async def _process_and_reply(
     from_number: str,
@@ -479,8 +486,10 @@ async def _process_and_reply(
         if getattr(tenant, "feature_patient_recognition", True):
             try:
                 from app.services.patient_history import (
-                    lookup_patient_by_phone, render_patient_context_block
+                    lookup_patient_by_phone,
+                    render_patient_context_block,
                 )
+
                 patient_history = await lookup_patient_by_phone(tenant.id, from_number)
                 if patient_history:
                     patient_history_block = render_patient_context_block(
@@ -514,8 +523,7 @@ async def _process_and_reply(
         # duplicato non prependendo (check con _saluti_validi).
         if is_new_session and response_text:
             _first = response_text.lower().lstrip()
-            _saluti_validi = ("buon", "salve", "ciao", "gentile",
-                              "sono sofia", "sofia,")
+            _saluti_validi = ("buon", "salve", "ciao", "gentile", "sono sofia", "sofia,")
             if not _first.startswith(_saluti_validi):
                 _identity = _build_identity_prefix(tenant)
                 response_text = f"{_identity}{response_text}"
@@ -578,7 +586,7 @@ async def _process_and_reply(
             sid=message_sid,
         )
         # Risposta di fallback
-        try:
+        try:  # noqa: SIM105 — suppress(Exception) not safe with async context here
             await _send_whatsapp(
                 to=from_number,
                 from_number=to_number,
@@ -592,6 +600,7 @@ async def _process_and_reply(
 # ══════════════════════════════════════════════════════════════════════════════
 #  CLAUDE ENGINE — stessa logica di chat.py
 # ══════════════════════════════════════════════════════════════════════════════
+
 
 async def _run_claude_loop(
     system: str,
@@ -631,7 +640,9 @@ async def _run_claude_loop(
         tool_calls = [b for b in response.get("content", []) if b.get("type") == "tool_use"]
 
         if not tool_calls:
-            text_blocks = [b.get("text", "") for b in response.get("content", []) if b.get("type") == "text"]
+            text_blocks = [
+                b.get("text", "") for b in response.get("content", []) if b.get("type") == "text"
+            ]
             final_text = " ".join(text_blocks).strip()
             break
 
@@ -640,7 +651,10 @@ async def _run_claude_loop(
         for tc in tool_calls:
             tool_name = tc.get("name")
             result, ui = await _execute_tool(
-                tool_name, tc.get("input", {}), tenant, session_id,
+                tool_name,
+                tc.get("input", {}),
+                tenant,
+                session_id,
                 from_phone=from_phone,
             )
             # Una volta scelto/prenotato lo slot, nascondi il picker
@@ -649,15 +663,21 @@ async def _run_claude_loop(
             if ui.get("slot_options"):
                 slot_options = ui["slot_options"]
             if ui.get("booking_card"):
-                booking_card = ui["booking_card"].__dict__ if hasattr(ui["booking_card"], "__dict__") else ui["booking_card"]
+                booking_card = (
+                    ui["booking_card"].__dict__
+                    if hasattr(ui["booking_card"], "__dict__")
+                    else ui["booking_card"]
+                )
             if ui.get("show_waitlist_prompt"):
                 show_waitlist = True
 
-            tool_results.append({
-                "type": "tool_result",
-                "tool_use_id": tc.get("id"),
-                "content": result,
-            })
+            tool_results.append(
+                {
+                    "type": "tool_result",
+                    "tool_use_id": tc.get("id"),
+                    "content": result,
+                }
+            )
 
         loop_messages.append({"role": "assistant", "content": response["content"]})
         loop_messages.append({"role": "user", "content": tool_results})
@@ -671,6 +691,7 @@ async def _run_claude_loop(
 # ══════════════════════════════════════════════════════════════════════════════
 #  WHATSAPP TEXT FORMATTER
 # ══════════════════════════════════════════════════════════════════════════════
+
 
 def _normalize_slot_options(slot_options: list | None) -> list[tuple[str, str]] | None:
     """
@@ -730,12 +751,12 @@ def _format_response_for_whatsapp(
     if show_picker:
         parts.append("\n📅 *Scegli un orario:*")
         # Numeri 1-5 come testo per massima compatibilità WhatsApp
-        NUMS = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣"]
+        nums = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣"]
         for i, slot in enumerate(slot_options, 1):
             # slot può essere SlotOption object o dict
             label = slot.label if hasattr(slot, "label") else slot.get("label", "")
-            value = slot.value if hasattr(slot, "value") else slot.get("value", "")
-            num = NUMS[i-1] if i <= len(NUMS) else f"{i}."
+            _value = slot.value if hasattr(slot, "value") else slot.get("value", "")
+            num = nums[i - 1] if i <= len(nums) else f"{i}."
             parts.append(f"{num} {label}")
         parts.append("\n_Rispondi con il numero (es. *1*) o scrivi l'orario che preferisce._")
 
@@ -803,6 +824,7 @@ def _build_system_prompt(
             (no greeting separato).
     """
     from app.services.sofia_persona import build_system_prompt as _build_persona_prompt
+
     return _build_persona_prompt(
         tenant,
         channel="whatsapp",
@@ -815,10 +837,10 @@ def _build_system_prompt(
 #  SESSION MANAGEMENT (Redis)
 # ══════════════════════════════════════════════════════════════════════════════
 
+
 def _session_key(from_number: str, to_number: str) -> str:
     """Redis key per la sessione conversazionale."""
     # Hash del numero paziente per privacy
-    import hashlib
     hashed = hashlib.sha256(from_number.encode()).hexdigest()[:16]
     return f"wa:session:{to_number}:{hashed}"
 
@@ -830,6 +852,7 @@ async def _load_session(from_number: str, to_number: str) -> dict:
     key = _session_key(from_number, to_number)
     try:
         import redis.asyncio as aioredis
+
         r = aioredis.from_url(settings.redis_url, decode_responses=True)
         raw = await r.get(key)
         await r.aclose()
@@ -881,6 +904,7 @@ async def _save_session(
     }
     try:
         import redis.asyncio as aioredis
+
         r = aioredis.from_url(settings.redis_url, decode_responses=True)
         await r.set(key, json.dumps(data), ex=SESSION_TTL_SECONDS)
         await r.aclose()
@@ -893,6 +917,7 @@ async def _reset_session(from_number: str, to_number: str) -> None:
     key = _session_key(from_number, to_number)
     try:
         import redis.asyncio as aioredis
+
         r = aioredis.from_url(settings.redis_url, decode_responses=True)
         await r.delete(key)
         await r.aclose()
@@ -904,17 +929,18 @@ async def _reset_session(from_number: str, to_number: str) -> None:
 #  RATE LIMITING
 # ══════════════════════════════════════════════════════════════════════════════
 
+
 async def _check_rate_limit(from_number: str) -> bool:
     """
     Verifica rate limit per numero mittente.
     Max RATE_LIMIT_PER_HOUR messaggi/ora.
     Ritorna True se il messaggio è permesso.
     """
-    import hashlib
     hashed = hashlib.sha256(from_number.encode()).hexdigest()[:16]
     key = f"wa:rl:{hashed}:{int(time.time() // 3600)}"  # bucket orario
     try:
         import redis.asyncio as aioredis
+
         r = aioredis.from_url(settings.redis_url, decode_responses=True)
         count = await r.incr(key)
         if count == 1:
@@ -929,6 +955,7 @@ async def _check_rate_limit(from_number: str) -> bool:
 # ══════════════════════════════════════════════════════════════════════════════
 #  TWILIO HELPERS
 # ══════════════════════════════════════════════════════════════════════════════
+
 
 async def _send_whatsapp(
     to: str,
@@ -977,6 +1004,7 @@ def _verify_meta_signature(body: bytes, signature_header: str) -> None:
     if not signature_header:
         raise HTTPException(status_code=401, detail="Missing X-Hub-Signature-256")
     import hashlib as _hl
+
     expected = "sha256=" + hmac.HMAC(app_secret.encode(), body, _hl.sha256).hexdigest()
     if not hmac.compare_digest(expected, signature_header):
         raise HTTPException(status_code=401, detail="Invalid Meta signature")
@@ -985,6 +1013,7 @@ def _verify_meta_signature(body: bytes, signature_header: str) -> None:
 # ══════════════════════════════════════════════════════════════════════════════
 #  RESET ENDPOINT (per test e debug)
 # ══════════════════════════════════════════════════════════════════════════════
+
 
 @router.delete(
     "/whatsapp/session",

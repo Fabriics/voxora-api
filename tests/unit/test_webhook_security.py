@@ -9,11 +9,11 @@ whatsapp/retell/chat behave correctly:
   dev  + secret missing  → bypass with warning (caller proceeds)
   dev  + secret present  → caller verifies as usual
 """
+
 from __future__ import annotations
 
 import pytest
 from fastapi import HTTPException
-
 
 # ── require_secret_or_warn unit tests ─────────────────────────────────────────
 
@@ -72,8 +72,8 @@ def test_secret_missing_in_prod_raises_503(patched_settings):
 def _patch_settings(monkeypatch, **attrs):
     """Patch settings on every module that imports it from app.core.config."""
     import app.core.security as security_module
-    import app.routers.whatsapp as whatsapp_module
     import app.routers.chat as chat_module
+    import app.routers.whatsapp as whatsapp_module
 
     class _Stub:
         environment = attrs.get("environment", "development")

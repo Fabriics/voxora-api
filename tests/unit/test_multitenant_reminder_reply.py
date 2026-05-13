@@ -8,6 +8,7 @@ Two regressions guarded:
   R2: _process_reply must refuse to run when tenant_id is missing — falling
       back to a global lookup (the pre-Fix-C2 behaviour) is unsafe.
 """
+
 from __future__ import annotations
 
 import uuid
@@ -15,7 +16,6 @@ from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-
 
 TENANT_A = uuid.UUID("11111111-1111-1111-1111-111111111111")
 TENANT_B = uuid.UUID("22222222-2222-2222-2222-222222222222")
@@ -28,6 +28,7 @@ def _patch_get_session(monkeypatch, target_module, captured_queries: list):
     """Replace get_session with an async-context-manager that records every
     `execute(stmt)` call into `captured_queries` and yields a session whose
     .scalar_one_or_none() returns None (so the function exits without a hit)."""
+
     @asynccontextmanager
     async def fake_session(*args, **kwargs):
         captured_queries.append({"session_kwargs": dict(kwargs), "queries": []})
@@ -85,12 +86,14 @@ async def test_intercept_filters_by_tenant_a(monkeypatch):
     # Lookup ran but no booking matched → returns None.
     assert result is None
     assert len(captured) == 1, "expected one DB session opened"
-    assert captured[0]["session_kwargs"].get("tenant_id") == TENANT_A, \
-        "get_session must be called with tenant_id for RLS"
+    assert (
+        captured[0]["session_kwargs"].get("tenant_id") == TENANT_A
+    ), "get_session must be called with tenant_id for RLS"
     assert len(captured[0]["queries"]) == 1
     stmt = captured[0]["queries"][0]
-    assert _stmt_contains_tenant_filter(stmt, TENANT_A), \
-        f"statement must filter by tenant_id={TENANT_A}; got SQL: {stmt}"
+    assert _stmt_contains_tenant_filter(
+        stmt, TENANT_A
+    ), f"statement must filter by tenant_id={TENANT_A}; got SQL: {stmt}"
 
 
 @pytest.mark.asyncio

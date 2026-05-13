@@ -22,11 +22,10 @@ Usage:
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select, text, update
+from sqlalchemy import text
 
-from app.core.config import settings
 from app.core.logging import get_logger
 from app.db import get_session
 from app.services import meta_whatsapp as wa_service
@@ -55,7 +54,7 @@ async def enqueue_message(
         logger.warning("outbound_invalid_phone", to_phone=to_phone[:6] + "***")
         return None
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     msg_id = None
 
     async with get_session() as session:
@@ -74,7 +73,7 @@ async def enqueue_message(
                 "message_type": message_type,
                 "body": body,
                 "send_after": send_after_utc or now,
-            }
+            },
         )
         row = result.first()
         if row:
@@ -94,7 +93,7 @@ async def run_outbound_dispatch() -> None:
     - send_after_utc <= now
     - attempts < MAX_ATTEMPTS
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     async with get_session() as session:
         result = await session.execute(
@@ -107,7 +106,7 @@ async def run_outbound_dispatch() -> None:
                 ORDER BY send_after_utc ASC
                 LIMIT 50
             """),
-            {"now": now, "max_attempts": MAX_ATTEMPTS}
+            {"now": now, "max_attempts": MAX_ATTEMPTS},
         )
         messages = result.fetchall()
 
@@ -133,7 +132,7 @@ async def _send_one(
     attempts: int,
 ) -> None:
     """Send a single queued message via Twilio."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     # Mark as in-progress (increment attempt counter atomically)
     async with get_session() as session:
@@ -143,19 +142,18 @@ async def _send_one(
                 SET attempts = attempts + 1
                 WHERE id = :id
             """),
-            {"id": msg_id}
+            {"id": msg_id},
         )
 
     # Load tenant WhatsApp sender if available
-    from_override = None
     # Carica credenziali Meta WA del tenant
     tenant_slug = None
     try:
         from sqlalchemy import text as _text
+
         async with get_session() as session:
             r = await session.execute(
-                _text("SELECT slug FROM clients WHERE id::text = :tid"),
-                {"tid": tenant_id}
+                _text("SELECT slug FROM clients WHERE id::text = :tid"), {"tid": tenant_id}
             )
             row = r.first()
             if row:
@@ -175,7 +173,7 @@ async def _send_one(
                         sent_at_utc = :now
                     WHERE id = :id
                 """),
-                {"sid": result.message_sid, "now": now, "id": msg_id}
+                {"sid": result.message_sid, "now": now, "id": msg_id},
             )
         logger.info("outbound_sent", msg_id=msg_id, type=message_type, wamid=result.message_id)
     else:
@@ -189,7 +187,7 @@ async def _send_one(
                         SET status = 'failed', error = :error
                         WHERE id = :id
                     """),
-                    {"error": result.error, "id": msg_id}
+                    {"error": result.error, "id": msg_id},
                 )
             logger.error("outbound_failed_permanent", msg_id=msg_id, error=result.error)
         else:
@@ -205,7 +203,7 @@ async def _send_one(
                             error = :error
                         WHERE id = :id
                     """),
-                    {"retry_at": retry_at, "error": result.error, "id": msg_id}
+                    {"retry_at": retry_at, "error": result.error, "id": msg_id},
                 )
             logger.warning(
                 "outbound_retry_scheduled",

@@ -35,13 +35,13 @@ logger = get_logger(__name__)
 # ── Lifespan ──────────────────────────────────────────────────────────────────
 
 REQUIRED_PRODUCTION_SECRETS: tuple[str, ...] = (
-    "meta_wa_app_secret",      # X-Hub-Signature-256 verification
-    "retell_webhook_secret",   # X-Retell-Signature verification
-    "voxora_chat_secret",      # chat widget auth
-    "voxora_admin_secret",     # admin endpoints auth (separate from chat secret)
-    "anthropic_api_key",       # Claude API
-    "database_url",            # validated by pydantic but safety-net here
-    "redis_url",               # rate-limit + idempotency
+    "meta_wa_app_secret",  # X-Hub-Signature-256 verification
+    "retell_webhook_secret",  # X-Retell-Signature verification
+    "voxora_chat_secret",  # chat widget auth
+    "voxora_admin_secret",  # admin endpoints auth (separate from chat secret)
+    "anthropic_api_key",  # Claude API
+    "database_url",  # validated by pydantic but safety-net here
+    "redis_url",  # rate-limit + idempotency
 )
 
 
@@ -57,8 +57,7 @@ def _validate_production_secrets() -> None:
     if not settings.is_production:
         return
     missing = [
-        name for name in REQUIRED_PRODUCTION_SECRETS
-        if not (getattr(settings, name, "") or "")
+        name for name in REQUIRED_PRODUCTION_SECRETS if not (getattr(settings, name, "") or "")
     ]
     if missing:
         raise RuntimeError(
@@ -119,6 +118,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
 # ── App factory ───────────────────────────────────────────────────────────────
 
+
 def create_app() -> FastAPI:
     app = FastAPI(
         title="Voxora API",
@@ -146,7 +146,13 @@ def create_app() -> FastAPI:
         allow_origins=_cors_origins,
         allow_credentials=False,
         allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
-        allow_headers=["Content-Type", "X-Correlation-ID", "X-Voxora-Chat-Secret", "X-Voxora-Admin-Secret", "X-Retell-Signature"],
+        allow_headers=[
+            "Content-Type",
+            "X-Correlation-ID",
+            "X-Voxora-Chat-Secret",
+            "X-Voxora-Admin-Secret",
+            "X-Retell-Signature",
+        ],
     )
 
     # Rate limiting middleware — applied before business logic
@@ -173,7 +179,7 @@ def create_app() -> FastAPI:
             if body:
                 data = json.loads(body)
                 to_number = data.get("call", {}).get("to_number")
-        except Exception:
+        except Exception:  # noqa: S110 — body parse failure must not block rate limiting
             pass
 
         # Rate limit by to_number (tenant-level: 30 req/min)

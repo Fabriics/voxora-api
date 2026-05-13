@@ -10,8 +10,19 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Text, func, text, SmallInteger
-from sqlalchemy.dialects.postgresql import UUID, JSONB
+from sqlalchemy import (
+    Boolean,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    SmallInteger,
+    String,
+    Text,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -21,8 +32,10 @@ class Base(DeclarativeBase):
 
 # ── Mixins ────────────────────────────────────────────────────────────────────
 
+
 class TimestampMixin:
     """Adds created_at and updated_at to any model."""
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -38,11 +51,13 @@ class TimestampMixin:
 
 # ── Tenant models ─────────────────────────────────────────────────────────────
 
+
 class Client(TimestampMixin, Base):
     """
     Tenant record. One row per customer (clinic, salon, etc.).
     `to_number` is the primary tenant key — the E.164 number patients call.
     """
+
     __tablename__ = "clients"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -94,7 +109,9 @@ class Client(TimestampMixin, Base):
     feature_waitlist: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     feature_owner_approval: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     feature_reminders: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    feature_feedback: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    feature_feedback: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
     google_review_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     owner_approval_timeout_hours: Mapped[int] = mapped_column(Integer, default=2, nullable=False)
 
@@ -135,6 +152,7 @@ class Service(TimestampMixin, Base):
     cal_event_type_id column is preserved with a default of 0 to avoid a
     breaking migration; a future migration will drop it.
     """
+
     __tablename__ = "services"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -155,11 +173,13 @@ class Service(TimestampMixin, Base):
 
 # ── Booking models ────────────────────────────────────────────────────────────
 
+
 class Reservation(TimestampMixin, Base):
     """
     Temporary slot hold, created during scenario C (reserve_slot).
     Expires after ~15 minutes. Upgraded to a Booking after confirm.
     """
+
     __tablename__ = "reservations"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -172,7 +192,7 @@ class Reservation(TimestampMixin, Base):
     reservation_uid: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
     start_iso_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     end_iso_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    session_id: Mapped[str | None] = mapped_column(String(255))     # Retell call_id
+    session_id: Mapped[str | None] = mapped_column(String(255))  # Retell call_id
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="active")
     # status values: active | used | expired
@@ -183,6 +203,7 @@ class Booking(TimestampMixin, Base):
     Confirmed booking. Created during scenario D (create_booking).
     RLS enabled: tenant_id = current_setting('app.tenant_id')
     """
+
     __tablename__ = "bookings"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -207,7 +228,7 @@ class Booking(TimestampMixin, Base):
 
     # Patient (minimal PII — GDPR minimization principle)
     patient_name: Mapped[str | None] = mapped_column(String(255))
-    patient_phone: Mapped[str | None] = mapped_column(String(20))   # E.164, never logged
+    patient_phone: Mapped[str | None] = mapped_column(String(20))  # E.164, never logged
     patient_notes: Mapped[str | None] = mapped_column(Text)
 
     # Channel tracking
@@ -237,36 +258,49 @@ class Booking(TimestampMixin, Base):
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     cancellation_reason: Mapped[str | None] = mapped_column(String(500))
 
+
 class WaitlistEntry(Base):
     """Patient waiting for a slot to become available."""
+
     __tablename__ = "waitlist_entries"
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True,
-                                           server_default=text("gen_random_uuid()"))
-    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True),
-                                                  ForeignKey("clients.id"), nullable=False)
-    service_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True),
-                                                   ForeignKey("services.id"), nullable=False)
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("clients.id"), nullable=False
+    )
+    service_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("services.id"), nullable=False
+    )
     patient_name: Mapped[str] = mapped_column(String(255), nullable=False)
     patient_phone: Mapped[str | None] = mapped_column(String(20), nullable=True)
     requested_date_from: Mapped[date] = mapped_column(Date, nullable=False)
     requested_date_to: Mapped[date | None] = mapped_column(Date, nullable=True)
     status: Mapped[str] = mapped_column(String(50), nullable=False, server_default="waiting")
     notified_at_utc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    offer_slot_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    offer_expires_at_utc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    offer_slot_start: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    offer_expires_at_utc: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     confirmation_token: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    booking_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True),
-                                                          ForeignKey("bookings.id"), nullable=True)
+    booking_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("bookings.id"), nullable=True
+    )
     session_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     expires_at: Mapped[date] = mapped_column(Date, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),
-                                                  server_default=text("now()"), nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),
-                                                  server_default=text("now()"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()"), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()"), nullable=False
+    )
 
 
 # ── WhatsApp conversation log (migration 017) ─────────────────────────────────
+
 
 class WhatsAppMessage(Base):
     """
@@ -276,6 +310,7 @@ class WhatsAppMessage(Base):
     Distinct from outbound_messages (which is the scheduled delivery queue for
     reminders and feedback messages).
     """
+
     __tablename__ = "whatsapp_messages"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -297,6 +332,7 @@ class WhatsAppMessage(Base):
 
 # ── Admin operational tasks (migration 018) ───────────────────────────────────
 
+
 class AdminTask(Base):
     """
     Operational TODO items created by the system for the admin team.
@@ -308,6 +344,7 @@ class AdminTask(Base):
 
     status lifecycle: pending → in_progress → done | cancelled
     """
+
     __tablename__ = "admin_tasks"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -317,15 +354,11 @@ class AdminTask(Base):
         UUID(as_uuid=True), ForeignKey("clients.id", ondelete="CASCADE"), nullable=False
     )
     task_type: Mapped[str] = mapped_column(String(50), nullable=False)
-    status: Mapped[str] = mapped_column(
-        String(20), nullable=False, server_default="pending"
-    )
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="pending")
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     assigned_to: Mapped[str | None] = mapped_column(String(50), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now()")
     )
-    completed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

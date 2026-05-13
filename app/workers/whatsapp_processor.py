@@ -21,6 +21,7 @@ Payload (all primitives so the job survives Redis serialisation):
                and Meta credentials from the DB / Key Vault. Credentials
                are NEVER serialised into the queue.
 """
+
 from __future__ import annotations
 
 from app.core.logging import get_logger
@@ -42,19 +43,20 @@ async def process_whatsapp_message(
     """
     # Imports kept inside the function so the worker process loads them lazily
     # (matches the pattern used by other arq jobs in registry.py).
+    from sqlalchemy import select
+
+    from app.db import get_session
+    from app.models.tenant import Client
     from app.routers.whatsapp import _process_and_reply
     from app.services import meta_whatsapp as wa_service
     from app.services.tenant import TenantNotFoundError, get_tenant
-    from app.db import get_session
-    from app.models.tenant import Client
-    from sqlalchemy import select
 
     # Resolve tenant from slug.
     try:
         async with get_session() as db:
-            client = (await db.execute(
-                select(Client).where(Client.slug == tenant_slug)
-            )).scalar_one_or_none()
+            client = (
+                await db.execute(select(Client).where(Client.slug == tenant_slug))
+            ).scalar_one_or_none()
         if client is None:
             logger.warning(
                 "wa_job_tenant_not_found",

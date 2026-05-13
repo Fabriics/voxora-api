@@ -16,6 +16,7 @@ Rules enforced:
   - No two windows on the same day may overlap
     Cross-midnight windows are expanded by +24 h to detect overlaps correctly.
 """
+
 from __future__ import annotations
 
 import re
@@ -25,9 +26,7 @@ from pydantic import BaseModel, field_validator, model_validator
 
 _HHMM_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
-_ALL_DAYS = (
-    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"
-)
+_ALL_DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
 
 def _parse_minutes(value: str) -> int:
@@ -36,7 +35,7 @@ def _parse_minutes(value: str) -> int:
     return int(h) * 60 + int(m)
 
 
-def _windows_overlap(a: "TimeWindow", b: "TimeWindow") -> bool:
+def _windows_overlap(a: TimeWindow, b: TimeWindow) -> bool:
     """
     Return True if two windows (on the same day) overlap.
 
@@ -66,14 +65,13 @@ class TimeWindow(BaseModel):
         return v
 
     @model_validator(mode="after")
-    def validate_direction(self) -> "TimeWindow":
+    def validate_direction(self) -> TimeWindow:
         s = _parse_minutes(self.start)
         e = _parse_minutes(self.end)
         if not self.next_day:
             if e <= s:
                 raise ValueError(
-                    f"end '{self.end}' must be after start '{self.start}' "
-                    "when next_day is False"
+                    f"end '{self.end}' must be after start '{self.start}' " "when next_day is False"
                 )
         else:
             if e >= s:
@@ -113,12 +111,9 @@ class WhatsAppActiveHours(BaseModel):
 
     def to_jsonb(self) -> dict[str, Any]:
         """Serialize to the JSONB dict stored in the database."""
-        return {
-            day: [w.model_dump() for w in getattr(self, day)]
-            for day in _ALL_DAYS
-        }
+        return {day: [w.model_dump() for w in getattr(self, day)] for day in _ALL_DAYS}
 
     @classmethod
-    def from_jsonb(cls, data: dict[str, Any]) -> "WhatsAppActiveHours":
+    def from_jsonb(cls, data: dict[str, Any]) -> WhatsAppActiveHours:
         """Deserialize from DB JSONB dict (validates on construction)."""
         return cls.model_validate(data)

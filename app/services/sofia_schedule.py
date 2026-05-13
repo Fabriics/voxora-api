@@ -14,6 +14,7 @@ Gestione cross-midnight:
 
 Timezone: usa tenant.timezone (default "Europe/Rome").
 """
+
 from __future__ import annotations
 
 from datetime import datetime, time
@@ -24,9 +25,7 @@ import pytz
 if TYPE_CHECKING:
     from app.services.tenant import TenantWithServices
 
-_DAY_NAMES = [
-    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"
-]
+_DAY_NAMES = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 
 _DEFAULT_TIMEZONE = "Europe/Rome"
 
@@ -39,7 +38,7 @@ def _parse_hhmm(value: str) -> time:
 
 def _is_in_window(
     now_time: time,
-    now_weekday: int,       # 0=Monday … 6=Sunday
+    now_weekday: int,  # 0=Monday … 6=Sunday
     day_name: str,
     window: dict[str, Any],
 ) -> bool:
@@ -58,13 +57,11 @@ def _is_in_window(
     if now_weekday == day_idx and now_time >= start:
         return True
     # Part 2: today is (day_idx + 1) % 7 and time < end
-    if now_weekday == (day_idx + 1) % 7 and now_time < end:
-        return True
-    return False
+    return now_weekday == (day_idx + 1) % 7 and now_time < end
 
 
 def is_sofia_active_now(
-    tenant: "TenantWithServices",
+    tenant: TenantWithServices,
     channel: str = "whatsapp",
     now: datetime | None = None,
 ) -> tuple[bool, str]:

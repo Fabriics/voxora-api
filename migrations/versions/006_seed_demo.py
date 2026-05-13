@@ -6,6 +6,7 @@ Safe to run multiple times.
 Revision ID: 006_seed_demo
 Revises: 005_telephony
 """
+
 from alembic import op
 from sqlalchemy import text
 
@@ -17,7 +18,8 @@ depends_on = None
 
 def upgrade() -> None:
     # Insert demo tenant — only fields that exist in the schema (001-005)
-    op.execute(text("""
+    op.execute(
+        text("""
         INSERT INTO clients (
             id, name, slug, to_number, timezone, is_active,
             owner_phone, business_type, feature_reminders,
@@ -38,9 +40,11 @@ def upgrade() -> None:
             NOW(),
             NOW()
         ) ON CONFLICT (id) DO NOTHING
-    """))
+    """)
+    )
 
-    op.execute(text("""
+    op.execute(
+        text("""
         INSERT INTO services (
             id, tenant_id, name, slug,
             cal_event_type_id, duration_min,
@@ -56,7 +60,8 @@ def upgrade() -> None:
             NOW(),
             NOW()
         ) ON CONFLICT (id) DO NOTHING
-    """))
+    """)
+    )
 
 
 def downgrade() -> None:

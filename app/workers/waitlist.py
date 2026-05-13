@@ -15,15 +15,14 @@ K3: run_waitlist_expiry
 from __future__ import annotations
 
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import select, update
 
-from app.core.config import settings
 from app.core.logging import get_logger
 from app.db import get_session
-from app.models.tenant import WaitlistEntry, Booking, Client, Service
+from app.models.tenant import Client, Service, WaitlistEntry
 from app.services import meta_whatsapp as wa_service
 
 logger = get_logger(__name__)
@@ -32,6 +31,7 @@ OFFER_TIMEOUT_HOURS = 2  # patient has 2h to accept the offered slot
 
 
 # ── K1: Offer freed slot ──────────────────────────────────────────────────────
+
 
 async def run_waitlist_check_after_cancellation(
     tenant_id: str,
@@ -63,8 +63,8 @@ async def run_waitlist_check_after_cancellation(
             .where(WaitlistEntry.status == "waiting")
             .where(WaitlistEntry.requested_date_from <= slot_dt.date())
             .where(
-                (WaitlistEntry.requested_date_to == None) |  # noqa: E711
-                (WaitlistEntry.requested_date_to >= slot_dt.date())
+                (WaitlistEntry.requested_date_to == None)  # noqa: E711
+                | (WaitlistEntry.requested_date_to >= slot_dt.date())
             )
             .order_by(WaitlistEntry.created_at.asc())  # FIFO
             .limit(1)
@@ -90,14 +90,10 @@ async def _offer_slot_to_patient(entry: WaitlistEntry, slot_start: datetime) -> 
 
     # Load tenant info for message formatting
     async with get_session() as session:
-        tenant_result = await session.execute(
-            select(Client).where(Client.id == entry.tenant_id)
-        )
+        tenant_result = await session.execute(select(Client).where(Client.id == entry.tenant_id))
         tenant = tenant_result.scalar_one_or_none()
 
-        svc_result = await session.execute(
-            select(Service).where(Service.id == entry.service_id)
-        )
+        svc_result = await session.execute(select(Service).where(Service.id == entry.service_id))
         service = svc_result.scalar_one_or_none()
 
     if not tenant or not service:
@@ -110,15 +106,29 @@ async def _offer_slot_to_patient(entry: WaitlistEntry, slot_start: datetime) -> 
 
     # Generate confirmation token
     token = secrets.token_urlsafe(16).upper()[:12]
-    offer_expires = datetime.now(timezone.utc) + timedelta(hours=OFFER_TIMEOUT_HOURS)
+    offer_expires = datetime.now(UTC) + timedelta(hours=OFFER_TIMEOUT_HOURS)
 
     # Format the slot for the message
     import pytz
+
     tz = pytz.timezone(tenant.timezone or "Europe/Rome")
     slot_local = slot_start.astimezone(tz)
     days_it = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"]
-    months_it = ["", "gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno",
-                 "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"]
+    months_it = [
+        "",
+        "gennaio",
+        "febbraio",
+        "marzo",
+        "aprile",
+        "maggio",
+        "giugno",
+        "luglio",
+        "agosto",
+        "settembre",
+        "ottobre",
+        "novembre",
+        "dicembre",
+    ]
     date_str = (
         f"{days_it[slot_local.weekday()]} {slot_local.day} "
         f"{months_it[slot_local.month]} alle {slot_local.strftime('%H:%M')}"
@@ -154,7 +164,7 @@ async def _offer_slot_to_patient(entry: WaitlistEntry, slot_start: datetime) -> 
                 confirmation_token=token,
                 offer_slot_start=slot_start,
                 offer_expires_at_utc=offer_expires,
-                notified_at_utc=datetime.now(timezone.utc),
+                notified_at_utc=datetime.now(UTC),
             )
         )
 
@@ -169,13 +179,14 @@ async def _offer_slot_to_patient(entry: WaitlistEntry, slot_start: datetime) -> 
 
 # ── K3: Expiry ────────────────────────────────────────────────────────────────
 
+
 async def run_waitlist_expiry() -> None:
     """
     CRON every 15 minutes.
     1. Expire 'offered' entries where offer_expires_at_utc has passed.
     2. Remove 'waiting' entries past their expires_at date.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     today = now.date()
 
     expired_offers = 0
@@ -219,7 +230,7 @@ async def _expire_one_offer(entry: WaitlistEntry) -> bool:
     if entry.status != "offered":
         return False
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if entry.offer_expires_at_utc and entry.offer_expires_at_utc > now:
         return False  # not yet expired
 
@@ -233,6 +244,7 @@ async def _expire_one_offer(entry: WaitlistEntry) -> bool:
 
 
 # ── Waitlist confirmation (called from webhook handler) ───────────────────────
+
 
 async def confirm_waitlist_booking(token: str, tenant_id: str) -> bool:
     """
@@ -256,7 +268,7 @@ async def confirm_waitlist_booking(token: str, tenant_id: str) -> bool:
         return False
 
     # Check expiry
-    if entry.offer_expires_at_utc and entry.offer_expires_at_utc < datetime.now(timezone.utc):
+    if entry.offer_expires_at_utc and entry.offer_expires_at_utc < datetime.now(UTC):
         logger.info("waitlist_confirm_expired", entry_id=str(entry.id))
         return False
 
@@ -267,9 +279,7 @@ async def confirm_waitlist_booking(token: str, tenant_id: str) -> bool:
     # Mark as confirmed — actual booking creation is handled by the calling webhook
     async with get_session(tenant_id=tenant_uuid) as session:
         await session.execute(
-            update(WaitlistEntry)
-            .where(WaitlistEntry.id == entry.id)
-            .values(status="confirmed")
+            update(WaitlistEntry).where(WaitlistEntry.id == entry.id).values(status="confirmed")
         )
 
     logger.info("waitlist_confirmed", entry_id=str(entry.id), tenant_id=tenant_id)

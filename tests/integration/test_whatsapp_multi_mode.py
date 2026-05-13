@@ -13,6 +13,7 @@ Tests the branching added in FASE 2:
   - Snooze expired → ON behaviour
   - Status update payload (no messages key) → 200 ok
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -20,8 +21,7 @@ import hmac
 import json
 import types
 import uuid
-from contextlib import asynccontextmanager
-from datetime import datetime, timezone, timedelta
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -42,25 +42,31 @@ def _meta_payload(
 ) -> dict:
     return {
         "object": "whatsapp_business_account",
-        "entry": [{
-            "id": "waba_id",
-            "changes": [{
-                "value": {
-                    "messaging_product": "whatsapp",
-                    "metadata": {
-                        "display_phone_number": "+390000000000",
-                        "phone_number_id": phone_number_id,
-                    },
-                    "messages": [{
-                        "from": from_number,
-                        "id": message_id,
-                        "type": "text",
-                        "text": {"body": body},
-                    }],
-                },
-                "field": "messages",
-            }],
-        }],
+        "entry": [
+            {
+                "id": "waba_id",
+                "changes": [
+                    {
+                        "value": {
+                            "messaging_product": "whatsapp",
+                            "metadata": {
+                                "display_phone_number": "+390000000000",
+                                "phone_number_id": phone_number_id,
+                            },
+                            "messages": [
+                                {
+                                    "from": from_number,
+                                    "id": message_id,
+                                    "type": "text",
+                                    "text": {"body": body},
+                                }
+                            ],
+                        },
+                        "field": "messages",
+                    }
+                ],
+            }
+        ],
     }
 
 
@@ -68,20 +74,24 @@ def _status_payload(phone_number_id: str = "phone_id_001") -> dict:
     """Payload with statuses but no messages — e.g. delivery receipt."""
     return {
         "object": "whatsapp_business_account",
-        "entry": [{
-            "id": "waba_id",
-            "changes": [{
-                "value": {
-                    "messaging_product": "whatsapp",
-                    "metadata": {
-                        "display_phone_number": "+390000000000",
-                        "phone_number_id": phone_number_id,
-                    },
-                    "statuses": [{"id": "wamid_status", "status": "delivered"}],
-                },
-                "field": "messages",
-            }],
-        }],
+        "entry": [
+            {
+                "id": "waba_id",
+                "changes": [
+                    {
+                        "value": {
+                            "messaging_product": "whatsapp",
+                            "metadata": {
+                                "display_phone_number": "+390000000000",
+                                "phone_number_id": phone_number_id,
+                            },
+                            "statuses": [{"id": "wamid_status", "status": "delivered"}],
+                        },
+                        "field": "messages",
+                    }
+                ],
+            }
+        ],
     }
 
 
@@ -135,17 +145,19 @@ def base_stubs(monkeypatch):
         return fake_pool
 
     import arq as arq_mod
+
     monkeypatch.setattr(arq_mod, "create_pool", fake_create_pool)
 
     import arq.connections as arq_conn
-    monkeypatch.setattr(
-        arq_conn.RedisSettings, "from_dsn", classmethod(lambda cls, _dsn: object())
-    )
+
+    monkeypatch.setattr(arq_conn.RedisSettings, "from_dsn", classmethod(lambda cls, _dsn: object()))
 
     monkeypatch.setattr(wa_module, "_check_rate_limit", AsyncMock(return_value=True))
     monkeypatch.setattr(wa_module, "_intercept_automated_reply", AsyncMock(return_value=None))
 
-    async def fake_send(to, from_number, text, wa_creds=None, tenant_slug="", tenant_id=None, sent_by="sofia"):
+    async def fake_send(
+        to, from_number, text, wa_creds=None, tenant_slug="", tenant_id=None, sent_by="sofia"
+    ):
         state["send_calls"].append({"to": to, "text": text})
 
     monkeypatch.setattr(wa_module, "_send_whatsapp", fake_send)
@@ -156,6 +168,7 @@ def base_stubs(monkeypatch):
 def _set_tenant_lookup(monkeypatch, tenant_or_none):
     """Patch _lookup_tenant_by_wa_phone_id to return a fixed value."""
     import app.routers.whatsapp as wa_module
+
     monkeypatch.setattr(
         wa_module, "_lookup_tenant_by_wa_phone_id", AsyncMock(return_value=tenant_or_none)
     )
@@ -163,6 +176,7 @@ def _set_tenant_lookup(monkeypatch, tenant_or_none):
 
 async def _post(payload: dict) -> object:
     from httpx import ASGITransport, AsyncClient
+
     from app.main import create_app
 
     app = create_app()
@@ -179,6 +193,7 @@ async def _post(payload: dict) -> object:
 
 
 # ── Tests ────────────────────────────────────────────────────────────────────
+
 
 @pytest.mark.asyncio
 async def test_sofia_on_coexistence_enqueues(monkeypatch, base_stubs):
@@ -266,7 +281,7 @@ async def test_unknown_phone_number_id_ignored(monkeypatch, base_stubs):
 @pytest.mark.asyncio
 async def test_snooze_active_coexistence_no_reply(monkeypatch, base_stubs):
     """Active snooze + coexistence → Sofia considered OFF, no reply."""
-    snooze_until = datetime.now(timezone.utc) + timedelta(hours=2)
+    snooze_until = datetime.now(UTC) + timedelta(hours=2)
     tenant = _make_tenant(
         whatsapp_mode="coexistence",
         whatsapp_owned_by="client",
@@ -284,7 +299,7 @@ async def test_snooze_active_coexistence_no_reply(monkeypatch, base_stubs):
 @pytest.mark.asyncio
 async def test_snooze_active_owned_sends_reply(monkeypatch, base_stubs):
     """Active snooze + owned_by_voxora → auto-reply sent."""
-    snooze_until = datetime.now(timezone.utc) + timedelta(hours=2)
+    snooze_until = datetime.now(UTC) + timedelta(hours=2)
     tenant = _make_tenant(
         whatsapp_mode="owned_by_voxora",
         whatsapp_owned_by="voxora",
@@ -302,7 +317,7 @@ async def test_snooze_active_owned_sends_reply(monkeypatch, base_stubs):
 @pytest.mark.asyncio
 async def test_snooze_expired_enqueues(monkeypatch, base_stubs):
     """Expired snooze → Sofia considered ON, message enqueued."""
-    snooze_until = datetime.now(timezone.utc) - timedelta(hours=1)
+    snooze_until = datetime.now(UTC) - timedelta(hours=1)
     tenant = _make_tenant(
         whatsapp_mode="coexistence",
         whatsapp_owned_by="client",

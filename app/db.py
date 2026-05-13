@@ -52,27 +52,29 @@ async def init_db() -> None:
     pool_cls = NullPool if settings.is_production else None  # type: ignore[assignment]
 
     engine_kwargs: dict = {
-        "echo": settings.is_development,     # log SQL in development
+        "echo": settings.is_development,  # log SQL in development
         "future": True,
     }
     if pool_cls is not None:
         engine_kwargs["poolclass"] = pool_cls
     else:
         # Local development: use connection pool for performance
-        engine_kwargs.update({
-            "pool_size": settings.database_pool_size,
-            "max_overflow": settings.database_max_overflow,
-            "pool_timeout": settings.database_pool_timeout,
-            "pool_pre_ping": True,  # verify connections before use
-        })
+        engine_kwargs.update(
+            {
+                "pool_size": settings.database_pool_size,
+                "max_overflow": settings.database_max_overflow,
+                "pool_timeout": settings.database_pool_timeout,
+                "pool_pre_ping": True,  # verify connections before use
+            }
+        )
 
     _engine = create_async_engine(settings.database_url, **engine_kwargs)
 
     _session_factory = async_sessionmaker(
         _engine,
         class_=AsyncSession,
-        expire_on_commit=False,   # prevent lazy loading after commit
-        autoflush=False,          # explicit flush for predictable behavior
+        expire_on_commit=False,  # prevent lazy loading after commit
+        autoflush=False,  # explicit flush for predictable behavior
         autocommit=False,
     )
 
@@ -113,9 +115,7 @@ async def get_session(tenant_id: uuid.UUID | None = None) -> AsyncGenerator[Asyn
             # SET LOCAL does not support bind parameters in PostgreSQL —
             # the value must be interpolated directly into the SQL string.
             # The tenant_id is a UUID from our own DB, so interpolation is safe.
-            await session.execute(
-                text(f"SET LOCAL app.tenant_id = '{tenant_id}'")
-            )
+            await session.execute(text(f"SET LOCAL app.tenant_id = '{tenant_id}'"))
 
         try:
             yield session

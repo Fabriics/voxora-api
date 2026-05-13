@@ -14,7 +14,7 @@ History:
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
@@ -29,6 +29,7 @@ router = APIRouter(prefix="/webhook", tags=["webhooks"])
 
 
 # ── Owner approval ────────────────────────────────────────────────────────────
+
 
 @router.get("/owner-approval", summary="Owner booking approval link")
 async def owner_approval(
@@ -55,7 +56,7 @@ async def owner_approval(
         if not booking:
             raise HTTPException(status_code=404, detail="Approval link not found or already used")
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         if booking.owner_approval_expires_at_utc and now > booking.owner_approval_expires_at_utc:
             raise HTTPException(status_code=410, detail="Approval link expired.")
 
@@ -67,7 +68,11 @@ async def owner_approval(
             booking.status = "cancelled"
             booking.owner_approval_status = "rejected"
             booking.rejection_reason = reason or "Rifiutato dal titolare"
-            await enqueue_job("send_booking_rejection", booking_id=str(booking.id), reason=booking.rejection_reason)
+            await enqueue_job(
+                "send_booking_rejection",
+                booking_id=str(booking.id),
+                reason=booking.rejection_reason,
+            )
 
         booking.owner_approval_token = None
 

@@ -22,15 +22,22 @@ async def sync_all_calendars(ctx: dict) -> None:
     - Google  → services.scheduler.sync_google_calendar
     - Microsoft → services.scheduler.sync_microsoft_calendar
     """
+    from sqlalchemy import select
+
     from app.db import get_session
     from app.models.scheduler import CalendarIntegration
     from app.services import scheduler as _scheduler
-    from sqlalchemy import select
 
     async with get_session() as session:
-        rows = (await session.execute(
-            select(CalendarIntegration).where(CalendarIntegration.is_active.is_(True))
-        )).scalars().all()
+        rows = (
+            (
+                await session.execute(
+                    select(CalendarIntegration).where(CalendarIntegration.is_active.is_(True))
+                )
+            )
+            .scalars()
+            .all()
+        )
 
     total = len(rows)
     ok = 0
@@ -45,7 +52,9 @@ async def sync_all_calendars(ctx: dict) -> None:
             elif provider == "microsoft":
                 synced = await _scheduler.sync_microsoft_calendar(tenant_id)
             else:
-                logger.warning("calendar_sync_unknown_provider", provider=provider, tenant_id=str(tenant_id))
+                logger.warning(
+                    "calendar_sync_unknown_provider", provider=provider, tenant_id=str(tenant_id)
+                )
                 continue
             ok += 1
             logger.info(

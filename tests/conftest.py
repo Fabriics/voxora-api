@@ -22,20 +22,24 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.models.tenant import Base, Client, Service
 
-
 # ── Settings override ─────────────────────────────────────────────────────────
 # Must run before any app module is imported.
 # Use os.environ[] (not setdefault) to force-override any values already
 # set by the .env file, which pydantic-settings loads automatically.
 
+
 @pytest.fixture(scope="session", autouse=True)
 def override_settings():
     import os
+
     os.environ["ENVIRONMENT"] = "development"
-    os.environ["DATABASE_URL"] = "postgresql+asyncpg://voxora:voxora_test@localhost:5432/voxora_test"
+    os.environ["DATABASE_URL"] = (
+        "postgresql+asyncpg://voxora:voxora_test@localhost:5432/voxora_test"
+    )
     os.environ["REDIS_URL"] = "redis://localhost:6379"
     os.environ["RETELL_WEBHOOK_SECRET"] = "test_secret_abc123"
     from app.core.config import get_settings
+
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
@@ -43,9 +47,11 @@ def override_settings():
 
 # ── FastAPI app + client ──────────────────────────────────────────────────────
 
+
 @pytest.fixture
 def app():
     from app.main import create_app
+
     return create_app()
 
 
@@ -61,16 +67,19 @@ async def async_client(app) -> AsyncGenerator[AsyncClient, None]:
 # Without this, every test that calls /v1/retell/tool gets a 401 because
 # the HMAC secret in .env doesn't match the test secret.
 
+
 @pytest.fixture
 def bypass_retell_auth(app):
     """Override the Retell HMAC verification dependency to a no-op."""
     from app.routers.retell import verify_retell_webhook
+
     app.dependency_overrides[verify_retell_webhook] = lambda: None
     yield
     app.dependency_overrides.clear()
 
 
 # ── DB session mock ───────────────────────────────────────────────────────────
+
 
 @pytest.fixture
 def mock_db_session(monkeypatch):
@@ -94,18 +103,21 @@ def mock_db_session(monkeypatch):
 
     monkeypatch.setattr(db_module, "get_session", _mock)
     import app.routers.retell as retell_module
+
     monkeypatch.setattr(retell_module, "get_session", _mock)
     import app.routers.webhooks as webhooks_module
+
     monkeypatch.setattr(webhooks_module, "get_session", _mock)
 
 
 # ── Tenant resolver mock ──────────────────────────────────────────────────────
 
+
 @pytest.fixture
 def mock_tenant_resolver(monkeypatch):
     """Return a test tenant with one active service for all retell handler tests."""
-    import app.services.tenant as tenant_module
     import app.routers.retell as retell_module
+    import app.services.tenant as tenant_module
     from app.services.tenant import TenantWithServices
 
     mock_service = types.SimpleNamespace(
@@ -139,28 +151,32 @@ def mock_tenant_resolver(monkeypatch):
     return resolved
 
 
-
 # mock_cal_client and mock_twilio removed (F1 2026-05-04) — Cal.com and Twilio
 # decommissioned. Their service modules no longer exist; mocks would ImportError.
 
 
 # ── Worker enqueue mock ───────────────────────────────────────────────────────
 
+
 @pytest.fixture
 def mock_enqueue(monkeypatch):
     import app.workers.registry as registry_module
+
     mock = AsyncMock()
     monkeypatch.setattr(registry_module, "enqueue_job", mock)
     import app.routers.webhooks as webhooks_module
+
     monkeypatch.setattr(webhooks_module, "enqueue_job", mock)
     return mock
 
 
 # ── Integration DB fixtures ───────────────────────────────────────────────────
 
+
 @pytest.fixture(scope="session")
 def engine():
     from app.core.config import settings
+
     return create_async_engine(settings.database_url, echo=False)
 
 

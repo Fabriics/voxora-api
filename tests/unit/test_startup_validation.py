@@ -6,6 +6,7 @@ Behaviour guarded:
   - In production: any missing required secret raises RuntimeError before
     side-effects (DB pool init, Redis init).
 """
+
 from __future__ import annotations
 
 import pytest

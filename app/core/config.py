@@ -65,8 +65,8 @@ class Settings(BaseSettings):
 
     # ── Meta WhatsApp Cloud API ────────────────────────────────────────────────
     # I token per tenant sono in Key Vault: wa-token-{slug}
-    meta_wa_app_secret: str = ""        # App Secret per verifica firma webhook
-    meta_wa_verify_token: str = ""      # Token verifica webhook (scegli una stringa random)
+    meta_wa_app_secret: str = ""  # App Secret per verifica firma webhook
+    meta_wa_verify_token: str = ""  # Token verifica webhook (scegli una stringa random)
     # Fallback dev: credenziali singolo numero (se Key Vault non configurato)
     meta_wa_phone_number_id: str = ""
     meta_wa_access_token: str = ""
@@ -112,10 +112,15 @@ class Settings(BaseSettings):
     sentry_traces_sample_rate: float = 0.1  # 10% of requests in production
 
     # ── API ───────────────────────────────────────────────────────────────────
-    api_host: str = "0.0.0.0"
+    api_host: str = "0.0.0.0"  # noqa: S104 — bound by container/proxy in production
     api_port: int = 8000
     # Allowed origins for CORS (chat widget)
-    cors_origins: list[str] = ["http://localhost:3000", "http://localhost:8080", "http://127.0.0.1:8080", "http://[::1]:8080"]  # widget chat origin in dev
+    cors_origins: list[str] = [
+        "http://localhost:3000",
+        "http://localhost:8080",
+        "http://127.0.0.1:8080",
+        "http://[::1]:8080",
+    ]  # widget chat origin in dev
 
     # ── Tenant cache ──────────────────────────────────────────────────────────
     tenant_cache_ttl_seconds: int = 60

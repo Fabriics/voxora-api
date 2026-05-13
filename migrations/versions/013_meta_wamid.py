@@ -13,8 +13,8 @@ In questo modo il codice che scrive meta_wamid funziona subito,
 e non perdi dati storici nel passaggio.
 """
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 
 revision = "013_meta_wamid"
 down_revision = "012_meta_whatsapp"
@@ -26,8 +26,12 @@ def upgrade() -> None:
     # 1. Aggiungi colonna meta_wamid (WhatsApp Message ID da Meta Graph API)
     op.add_column(
         "outbound_messages",
-        sa.Column("meta_wamid", sa.String(255), nullable=True,
-                  comment="WhatsApp Message ID ritornato da Meta (wamid.xxx)"),
+        sa.Column(
+            "meta_wamid",
+            sa.String(255),
+            nullable=True,
+            comment="WhatsApp Message ID ritornato da Meta (wamid.xxx)",
+        ),
     )
 
     # 2. Copia eventuali valori storici da twilio_sid a meta_wamid

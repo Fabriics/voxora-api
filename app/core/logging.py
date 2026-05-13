@@ -28,12 +28,23 @@ _PII_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}"), "[EMAIL_REDACTED]"),
 ]
 
-_SENSITIVE_FIELDS: frozenset[str] = frozenset({
-    "password", "token", "secret", "authorization",
-    "x-retell-signature", "x-cal-signature-256", "x-twilio-signature",
-    "patient_name", "patient_phone", "cal_api_key",
-    "twilio_auth_token", "database_url", "redis_url",
-})
+_SENSITIVE_FIELDS: frozenset[str] = frozenset(
+    {
+        "password",
+        "token",
+        "secret",
+        "authorization",
+        "x-retell-signature",
+        "x-cal-signature-256",
+        "x-twilio-signature",
+        "patient_name",
+        "patient_phone",
+        "cal_api_key",
+        "twilio_auth_token",
+        "database_url",
+        "redis_url",
+    }
+)
 
 
 def _redact_pii(value: Any) -> Any:
@@ -51,13 +62,12 @@ def _redact_pii(value: Any) -> Any:
     return value
 
 
-def pii_redaction_processor(
-    logger: Any, method: str, event_dict: dict[str, Any]
-) -> dict[str, Any]:
+def pii_redaction_processor(logger: Any, method: str, event_dict: dict[str, Any]) -> dict[str, Any]:
     return {k: _redact_pii(v) for k, v in event_dict.items()}
 
 
 # ── Setup ─────────────────────────────────────────────────────────────────────
+
 
 def configure_logging(environment: str = "development", log_level: str = "INFO") -> None:
     log_level_int = getattr(logging, log_level.upper(), logging.INFO)
@@ -97,6 +107,7 @@ def get_logger(name: str) -> structlog.BoundLogger:
 
 
 # ── Context management ────────────────────────────────────────────────────────
+
 
 def bind_request_context(
     correlation_id: str,

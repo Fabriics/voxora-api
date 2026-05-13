@@ -4,7 +4,9 @@ Revision ID: 008_admin_intakes
 Revises: 007_demo_seed
 Create Date: 2026-04-01
 """
+
 from __future__ import annotations
+
 import sqlalchemy as sa
 from alembic import op
 
@@ -20,7 +22,12 @@ def upgrade() -> None:
         sa.Column("id", sa.String(36), primary_key=True),
         sa.Column("data", sa.Text, nullable=False),
         sa.Column("status", sa.String(50), nullable=False, server_default="pending"),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
     )
     op.create_index("ix_admin_intakes_status", "admin_intakes", ["status"])
 

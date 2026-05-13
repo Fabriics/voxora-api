@@ -17,8 +17,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi import HTTPException
 
-
 # ── Helpers ───────────────────────────────────────────────────────────────────
+
 
 def _make_redis_mock(getdel_return: str | None) -> MagicMock:
     """Return a mock aioredis client with a configurable getdel response."""
@@ -31,6 +31,7 @@ def _make_redis_mock(getdel_return: str | None) -> MagicMock:
 
 # ── generate_oauth_state ──────────────────────────────────────────────────────
 
+
 class TestGenerateOauthState:
     @pytest.mark.asyncio
     async def test_returns_nonempty_nonce(self):
@@ -38,6 +39,7 @@ class TestGenerateOauthState:
         mock_redis = _make_redis_mock(None)
         with patch("redis.asyncio.from_url", return_value=mock_redis):
             from app.services.oauth_state import generate_oauth_state
+
             nonce = await generate_oauth_state("test-tenant-id", "google")
 
         assert nonce
@@ -50,6 +52,7 @@ class TestGenerateOauthState:
         mock_redis = _make_redis_mock(None)
         with patch("redis.asyncio.from_url", return_value=mock_redis):
             from app.services.oauth_state import generate_oauth_state
+
             nonce = await generate_oauth_state(tenant_id, "google")
 
         # Inspect the call to setex
@@ -72,6 +75,7 @@ class TestGenerateOauthState:
         mock_redis = _make_redis_mock(None)
         with patch("redis.asyncio.from_url", return_value=mock_redis):
             from app.services.oauth_state import generate_oauth_state
+
             await generate_oauth_state(tenant_uuid, "microsoft")
 
         payload_raw = mock_redis.setex.call_args[0][2]
@@ -83,6 +87,7 @@ class TestGenerateOauthState:
         mock_redis = _make_redis_mock(None)
         with patch("redis.asyncio.from_url", return_value=mock_redis):
             from app.services.oauth_state import generate_oauth_state
+
             n1 = await generate_oauth_state("tid1", "google")
             n2 = await generate_oauth_state("tid2", "google")
 
@@ -90,6 +95,7 @@ class TestGenerateOauthState:
 
 
 # ── verify_oauth_state ────────────────────────────────────────────────────────
+
 
 class TestVerifyOauthState:
     @pytest.mark.asyncio
@@ -101,6 +107,7 @@ class TestVerifyOauthState:
 
         with patch("redis.asyncio.from_url", return_value=mock_redis):
             from app.services.oauth_state import verify_oauth_state
+
             returned_tid, returned_provider = await verify_oauth_state("some-nonce")
 
         assert returned_tid == tenant_id
@@ -116,6 +123,7 @@ class TestVerifyOauthState:
 
         with patch("redis.asyncio.from_url", return_value=mock_redis):
             from app.services.oauth_state import verify_oauth_state
+
             tid, provider = await verify_oauth_state("ms-nonce")
 
         assert provider == "microsoft"
@@ -128,6 +136,7 @@ class TestVerifyOauthState:
 
         with patch("redis.asyncio.from_url", return_value=mock_redis):
             from app.services.oauth_state import verify_oauth_state
+
             with pytest.raises(HTTPException) as exc_info:
                 await verify_oauth_state("expired-nonce")
 
@@ -143,6 +152,7 @@ class TestVerifyOauthState:
 
         with patch("redis.asyncio.from_url", return_value=mock_redis):
             from app.services.oauth_state import verify_oauth_state
+
             await verify_oauth_state("nonce-xyz")
 
         # getdel atomically reads and deletes — confirm it was used, not get()
@@ -157,6 +167,7 @@ class TestVerifyOauthState:
 
         with patch("redis.asyncio.from_url", return_value=mock_redis):
             from app.services.oauth_state import verify_oauth_state
+
             with pytest.raises(HTTPException) as exc_info:
                 await verify_oauth_state("bad-nonce")
 
@@ -170,6 +181,7 @@ class TestVerifyOauthState:
 
         with patch("redis.asyncio.from_url", return_value=mock_redis):
             from app.services.oauth_state import verify_oauth_state
+
             with pytest.raises(HTTPException) as exc_info:
                 await verify_oauth_state("bad-nonce")
 
@@ -183,6 +195,7 @@ class TestVerifyOauthState:
 
         with patch("redis.asyncio.from_url", return_value=mock_redis):
             from app.services.oauth_state import verify_oauth_state
+
             with pytest.raises(HTTPException) as exc_info:
                 await verify_oauth_state("bad-nonce")
 

@@ -33,6 +33,7 @@ class TenantNotFoundError(Exception):
 @dataclass
 class TenantWithServices:
     """Resolved tenant with eagerly-loaded services."""
+
     # ── Campi obbligatori (nessun default) ───────────────────────────────────
     id: uuid.UUID
     name: str
@@ -116,24 +117,18 @@ async def _load_from_db(to_number: str) -> TenantWithServices:
     """
     # Use admin session (no tenant_id SET LOCAL) for tenant resolution
     async with get_session() as session:
-        stmt = (
-            select(Client)
-            .where(Client.to_number == to_number)
-            .where(Client.is_active.is_(True))
-        )
+        stmt = select(Client).where(Client.to_number == to_number).where(Client.is_active.is_(True))
         result = await session.execute(stmt)
         client = result.scalar_one_or_none()
 
     if client is None:
         logger.warning("tenant_lookup_failed", reason="not_found_or_inactive")
-        raise TenantNotFoundError(f"No active tenant for to_number")
+        raise TenantNotFoundError("No active tenant for to_number")
 
     # Load services separately (avoids joinedload complexity)
     async with get_session(tenant_id=client.id) as session:
         stmt = (
-            select(Service)
-            .where(Service.tenant_id == client.id)
-            .where(Service.is_active.is_(True))
+            select(Service).where(Service.tenant_id == client.id).where(Service.is_active.is_(True))
         )
         result = await session.execute(stmt)
         services = list(result.scalars().all())

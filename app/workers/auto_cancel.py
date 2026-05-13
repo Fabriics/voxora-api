@@ -7,7 +7,7 @@ and either auto-confirms or auto-cancels them based on tenant config.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import select, update
 
@@ -26,7 +26,7 @@ async def run_auto_cancel() -> None:
     Default behavior: auto-confirm if owner doesn't respond within timeout_hours.
     This can be configured per-tenant in a future version.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     async with get_session() as session:
         stmt = (
@@ -64,8 +64,9 @@ async def run_auto_cancel() -> None:
 
         # Notify patient that booking was not confirmed
         from app.workers.registry import enqueue_job
+
         await enqueue_job(
             "send_booking_rejection",
             booking_id=str(booking.id),
-            reason="Lo studio non ha potuto confermare l'appuntamento entro i tempi previsti. La preghiamo di richiamare per fissare un nuovo appuntamento."
+            reason="Lo studio non ha potuto confermare l'appuntamento entro i tempi previsti. La preghiamo di richiamare per fissare un nuovo appuntamento.",
         )

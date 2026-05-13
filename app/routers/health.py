@@ -74,7 +74,7 @@ async def ready() -> JSONResponse:
         r = get_redis()
         await asyncio.wait_for(r.ping(), timeout=_REDIS_PING_TIMEOUT_SEC)
         checks["redis"] = "ok"
-    except asyncio.TimeoutError:
+    except TimeoutError:
         logger.error("readiness_redis_timeout", timeout_sec=_REDIS_PING_TIMEOUT_SEC)
         checks["redis"] = "timeout"
     except Exception as exc:

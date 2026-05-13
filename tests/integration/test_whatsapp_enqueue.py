@@ -12,6 +12,7 @@ Tests verify:
   - Meta credentials are NOT in the queue payload.
   - When the queue is unavailable, the webhook returns 503 so Meta retries.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -70,14 +71,16 @@ def webhook_stubs(monkeypatch):
     monkeypatch.setattr(wa_module, "get_session", fake_session)
     monkeypatch.setattr(wa_module, "get_tenant", AsyncMock(return_value=fake_tenant))
     monkeypatch.setattr(
-        wa_module.wa_service, "get_tenant_wa_by_phone_number_id",
+        wa_module.wa_service,
+        "get_tenant_wa_by_phone_number_id",
         AsyncMock(return_value="studio-test"),
     )
     # Rate limiter green-light by default.
     monkeypatch.setattr(wa_module, "_check_rate_limit", AsyncMock(return_value=True))
     # No automated reply intercept.
     monkeypatch.setattr(
-        wa_module, "_intercept_automated_reply",
+        wa_module,
+        "_intercept_automated_reply",
         AsyncMock(return_value=None),
     )
 
@@ -97,11 +100,14 @@ def webhook_stubs(monkeypatch):
         return fake_pool
 
     # Import arq inside the function-under-test, so monkeypatch the module.
-    import arq.connections as arq_conn
     import arq as arq_mod
+    import arq.connections as arq_conn
+
     monkeypatch.setattr(arq_mod, "create_pool", fake_create_pool)
     monkeypatch.setattr(
-        arq_conn.RedisSettings, "from_dsn", classmethod(lambda cls, _dsn: object()),
+        arq_conn.RedisSettings,
+        "from_dsn",
+        classmethod(lambda cls, _dsn: object()),
     )
 
     return state
@@ -110,31 +116,38 @@ def webhook_stubs(monkeypatch):
 def _meta_payload(message_id="wamid_test_1", body="ciao"):
     return {
         "object": "whatsapp_business_account",
-        "entry": [{
-            "id": "waba_id",
-            "changes": [{
-                "value": {
-                    "messaging_product": "whatsapp",
-                    "metadata": {
-                        "display_phone_number": "+390000000000",
-                        "phone_number_id": "111111111",
-                    },
-                    "messages": [{
-                        "from": "393381234567",
-                        "id": message_id,
-                        "type": "text",
-                        "text": {"body": body},
-                    }],
-                },
-                "field": "messages",
-            }],
-        }],
+        "entry": [
+            {
+                "id": "waba_id",
+                "changes": [
+                    {
+                        "value": {
+                            "messaging_product": "whatsapp",
+                            "metadata": {
+                                "display_phone_number": "+390000000000",
+                                "phone_number_id": "111111111",
+                            },
+                            "messages": [
+                                {
+                                    "from": "393381234567",
+                                    "id": message_id,
+                                    "type": "text",
+                                    "text": {"body": body},
+                                }
+                            ],
+                        },
+                        "field": "messages",
+                    }
+                ],
+            }
+        ],
     }
 
 
 @pytest.mark.asyncio
 async def test_webhook_enqueues_inbound_message(webhook_stubs):
     from httpx import ASGITransport, AsyncClient
+
     from app.main import create_app
 
     app = create_app()
@@ -176,9 +189,10 @@ async def test_webhook_enqueues_inbound_message(webhook_stubs):
 @pytest.mark.asyncio
 async def test_webhook_returns_503_when_queue_unavailable(monkeypatch, webhook_stubs):
     """If Redis/arq enqueue fails, return 503 so Meta retries."""
-    from httpx import ASGITransport, AsyncClient
-    from app.main import create_app
     import arq as arq_mod
+    from httpx import ASGITransport, AsyncClient
+
+    from app.main import create_app
 
     async def broken_create_pool(*_a, **_k):
         raise ConnectionError("redis is down")

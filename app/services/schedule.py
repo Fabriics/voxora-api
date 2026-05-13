@@ -11,6 +11,7 @@ Esempio casi d'uso:
   Sofia solo nei weekend     → start="00:00"  end="23:59"  days="weekends"
   Sofia fuori orario ufficio → start="18:00"  end="09:00"  days="everyday"
 """
+
 from __future__ import annotations
 
 from datetime import datetime
@@ -23,6 +24,7 @@ from app.core.logging import get_logger
 logger = get_logger(__name__)
 
 # ── Core window check ─────────────────────────────────────────────────────────
+
 
 def is_channel_active(
     start: str,
@@ -42,8 +44,8 @@ def is_channel_active(
     """
     try:
         start = (start or "00:00").strip()
-        end   = (end   or "23:59").strip()
-        days  = (days  or "everyday").lower().strip()
+        end = (end or "23:59").strip()
+        days = (days or "everyday").lower().strip()
         tz_name = timezone_str or "Europe/Rome"
 
         # "always active" shortcut — 00:00 to 23:59 = 24/7
@@ -57,9 +59,12 @@ def is_channel_active(
         # ── Day of week ───────────────────────────────────────────────────
         # 0=Mon 1=Tue 2=Wed 3=Thu 4=Fri 5=Sat 6=Sun
         weekday = now.weekday()
-        if days == "mon-fri"  and weekday >= 5: return False
-        if days == "mon-sat"  and weekday == 6: return False
-        if days == "weekends" and weekday < 5:  return False
+        if days == "mon-fri" and weekday >= 5:
+            return False
+        if days == "mon-sat" and weekday == 6:
+            return False
+        if days == "weekends" and weekday < 5:
+            return False
         # "everyday" passes
 
         # ── Time window ───────────────────────────────────────────────────
@@ -67,7 +72,7 @@ def is_channel_active(
         eh, em = map(int, end.split(":"))
         current = now.hour * 60 + now.minute
         start_m = sh * 60 + sm
-        end_m   = eh * 60 + em
+        end_m = eh * 60 + em
 
         if start_m == end_m:
             return True  # edge case: same time = full 24h
@@ -86,13 +91,14 @@ def is_channel_active(
 
 # ── Per-channel helpers ───────────────────────────────────────────────────────
 
+
 def sofia_should_handle_voice(tenant: Any) -> bool:
     """True if Sofia should pick up a voice call for this tenant right now."""
     if not getattr(tenant, "sofia_voice_enabled", True):
         return False
     return is_channel_active(
         start=getattr(tenant, "sofia_voice_start", "00:00") or "00:00",
-        end=getattr(tenant, "sofia_voice_end",   "23:59") or "23:59",
+        end=getattr(tenant, "sofia_voice_end", "23:59") or "23:59",
         days=getattr(tenant, "sofia_voice_days", "everyday") or "everyday",
         timezone_str=getattr(tenant, "timezone", "Europe/Rome") or "Europe/Rome",
     )
@@ -104,7 +110,7 @@ def sofia_should_handle_whatsapp(tenant: Any) -> bool:
         return False
     return is_channel_active(
         start=getattr(tenant, "sofia_whatsapp_start", "00:00") or "00:00",
-        end=getattr(tenant, "sofia_whatsapp_end",   "23:59") or "23:59",
+        end=getattr(tenant, "sofia_whatsapp_end", "23:59") or "23:59",
         days=getattr(tenant, "sofia_whatsapp_days", "everyday") or "everyday",
         timezone_str=getattr(tenant, "timezone", "Europe/Rome") or "Europe/Rome",
     )
@@ -112,19 +118,20 @@ def sofia_should_handle_whatsapp(tenant: Any) -> bool:
 
 # ── User-facing messages ──────────────────────────────────────────────────────
 
+
 def get_inactive_voice_message(tenant: Any) -> str:
     """
     Spoken message when Sofia is outside her active voice window.
     Read aloud by Retell — keep it short and clear.
     """
-    name  = getattr(tenant, "name", "questo studio")
+    name = getattr(tenant, "name", "questo studio")
     start = getattr(tenant, "sofia_voice_start", "00:00") or "00:00"
-    end   = getattr(tenant, "sofia_voice_end",   "23:59") or "23:59"
-    days  = (getattr(tenant, "sofia_voice_days", "everyday") or "everyday").lower()
+    end = getattr(tenant, "sofia_voice_end", "23:59") or "23:59"
+    days = (getattr(tenant, "sofia_voice_days", "everyday") or "everyday").lower()
 
     days_it = {
-        "mon-fri":  "dal lunedì al venerdì",
-        "mon-sat":  "dal lunedì al sabato",
+        "mon-fri": "dal lunedì al venerdì",
+        "mon-sat": "dal lunedì al sabato",
         "weekends": "nel weekend",
         "everyday": "tutti i giorni",
     }.get(days, "nei giorni previsti")
