@@ -1,0 +1,41 @@
+# Pre-commit hooks — local quality gates that match CI.
+# Install: `uv tool install pre-commit && pre-commit install`
+# Run manually: `pre-commit run --all-files`
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: ["--maxkb=500"]
+      - id: detect-private-key
+
+  - repo: local
+    hooks:
+      - id: no-bak-files
+        name: Reject .bak files
+        entry: bash -c 'files=$(git diff --cached --name-only --diff-filter=A | grep -E "\.bak(\..+)?$" || true); if [ -n "$files" ]; then echo "Refusing to commit backup files:"; echo "$files"; exit 1; fi'
+        language: system
+        pass_filenames: false
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.8.6
+    hooks:
+      - id: ruff
+        args: ["--fix"]
+      - id: ruff-format
+
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    rev: v1.14.0
+    hooks:
+      - id: mypy
+        files: ^app/
+        additional_dependencies:
+          - pydantic==2.10.4
+          - types-python-dateutil
+          - types-pytz

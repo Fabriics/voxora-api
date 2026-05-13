@@ -1,0 +1,61 @@
+# Version control
+.git
+.gitignore
+.gitattributes
+
+# Python build & cache
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+*.egg-info
+*.egg
+build/
+dist/
+.eggs/
+
+# Virtual envs
+.venv
+venv
+env
+
+# Test & coverage artifacts
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+.tox
+
+# IDE / editor
+.vscode
+.idea
+*.swp
+.DS_Store
+
+# Backups & local scratch
+*.bak
+*.bak.*
+*.orig
+
+# Local env & secrets
+.env
+.env.*
+!.env.example
+
+# Project artifacts not needed in image
+tests/
+docs/
+infra/
+scripts/
+.github/
+.claude/
+*.md
+!README.md
+
+# Docker
+Dockerfile
+docker-compose.yml
+.dockerignore

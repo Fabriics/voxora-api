@@ -21,6 +21,22 @@ jobs:
           head: HEAD
           extra_args: --only-verified
 
+  repo-hygiene:
+    name: Repo Hygiene (no .bak files)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+      - name: Fail if backup files are present
+        run: |
+          set -euo pipefail
+          found=$(find . -type f \( -name "*.bak" -o -name "*.bak.*" \) \
+            -not -path "./.git/*" -not -path "./.venv/*" || true)
+          if [ -n "$found" ]; then
+            echo "::error::Backup files detected in repo (move or delete them):"
+            echo "$found"
+            exit 1
+          fi
+
   lint-and-type-check:
     name: Lint & Type Check
     runs-on: ubuntu-latest
