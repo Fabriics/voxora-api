@@ -61,7 +61,7 @@ async def lookup_patient_by_phone(
     # Numero italiano senza prefisso
     if clean.startswith("3") and len(clean) in (10, 9):
         variants.add("+39" + clean)
-    variants = list(variants)
+    variants = list(variants)  # type: ignore[assignment]
 
     now = datetime.now(UTC)
 

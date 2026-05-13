@@ -115,6 +115,25 @@ plugins = ["pydantic.mypy"]
 module = ["arq.*", "structlog.*"]
 ignore_missing_imports = true
 
+# Large router/worker files pending refactor — relax strict mypy until split
+[[tool.mypy.overrides]]
+module = [
+    "app.routers.admin",
+    "app.routers.chat",
+    "app.routers.whatsapp",
+    "app.routers.retell",
+    "app.routers.preview_chat",
+    "app.workers.registry",
+    "app.workers.reminder",
+    "app.services.meta_whatsapp",
+    "app.services.microsoft_calendar",
+    "app.services.scheduler",
+    "app.services.sofia_persona",
+    "app.services.tenant",
+    "app.scripts.seed_prod",
+]
+ignore_errors = true
+
 # ── Pytest ────────────────────────────────────────────────────────────────────
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

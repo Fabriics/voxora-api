@@ -102,8 +102,8 @@ def configure_logging(environment: str = "development", log_level: str = "INFO")
     logging.basicConfig(format="%(message)s", stream=sys.stdout, level=log_level_int)
 
 
-def get_logger(name: str) -> structlog.BoundLogger:
-    return structlog.get_logger(name)
+def get_logger(name: str) -> structlog.stdlib.BoundLogger:
+    return structlog.get_logger(name)  # type: ignore[no-any-return]
 
 
 # ── Context management ────────────────────────────────────────────────────────

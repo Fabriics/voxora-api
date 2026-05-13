@@ -20,6 +20,8 @@ CRON schedule (all times are UTC):
 
 from __future__ import annotations
 
+from typing import Any
+
 import arq
 from arq import cron
 
@@ -271,7 +273,7 @@ class WorkerSettings:
 # ── Enqueue helper ────────────────────────────────────────────────────────────
 
 
-async def enqueue_job(job_name: str, **kwargs: object) -> None:
+async def enqueue_job(job_name: str, **kwargs: Any) -> None:
     """
     Enqueue a job from the API process.
     Uses a short-lived Redis connection — does not share the worker's pool.

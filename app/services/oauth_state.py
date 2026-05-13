@@ -50,7 +50,7 @@ async def generate_oauth_state(tenant_id: str | UUID, provider: str) -> str:
     nonce = secrets.token_urlsafe(32)
     payload = json.dumps({"tenant_id": str(tenant_id), "provider": provider})
 
-    r = aioredis.from_url(settings.redis_url, encoding="utf-8", decode_responses=True)
+    r = aioredis.from_url(settings.redis_url, encoding="utf-8", decode_responses=True)  # type: ignore[no-untyped-call]
     try:
         await r.setex(_key(nonce), _STATE_TTL_SECONDS, payload)
     finally:
@@ -70,7 +70,7 @@ async def verify_oauth_state(nonce: str) -> tuple[UUID, str]:
     """
     import redis.asyncio as aioredis
 
-    r = aioredis.from_url(settings.redis_url, encoding="utf-8", decode_responses=True)
+    r = aioredis.from_url(settings.redis_url, encoding="utf-8", decode_responses=True)  # type: ignore[no-untyped-call]
     try:
         raw = await r.getdel(_key(nonce))
     finally:

@@ -173,7 +173,7 @@ async def _send_one(
                         sent_at_utc = :now
                     WHERE id = :id
                 """),
-                {"sid": result.message_sid, "now": now, "id": msg_id},
+                {"sid": result.message_id, "now": now, "id": msg_id},
             )
         logger.info("outbound_sent", msg_id=msg_id, type=message_type, wamid=result.message_id)
     else:

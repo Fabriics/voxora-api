@@ -49,9 +49,9 @@ async def init_db() -> None:
     # SQLAlchemy will not hold connections between requests.
     # Each query opens a connection from the PgBouncer pool and releases immediately.
     # Reference: https://docs.sqlalchemy.org/en/20/core/pooling.html#using-connection-pool-with-multiprocessing-or-os-fork
-    pool_cls = NullPool if settings.is_production else None  # type: ignore[assignment]
+    pool_cls = NullPool if settings.is_production else None
 
-    engine_kwargs: dict = {
+    engine_kwargs: dict[str, object] = {
         "echo": settings.is_development,  # log SQL in development
         "future": True,
     }

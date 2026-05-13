@@ -14,7 +14,7 @@ from app.core.logging import get_logger
 logger = get_logger(__name__)
 
 
-async def sync_all_calendars(ctx: dict) -> None:
+async def sync_all_calendars(ctx: dict[str, object]) -> None:
     """
     Sync all active calendar integrations across all tenants.
 

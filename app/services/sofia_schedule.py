@@ -106,7 +106,7 @@ def is_sofia_active_now(
             return False, "snoozed"
 
     # 3. No schedule configured → always on
-    active_hours: dict | None = getattr(tenant, "sofia_whatsapp_active_hours", None)
+    active_hours: dict[str, Any] | None = getattr(tenant, "sofia_whatsapp_active_hours", None)
     if not active_hours:
         return True, "always_on"
 

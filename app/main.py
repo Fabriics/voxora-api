@@ -170,7 +170,7 @@ def create_app() -> FastAPI:
         """
         # Skip rate limiting for health/ready probes
         if not request.url.path.startswith("/v1/"):
-            return await call_next(request)
+            return await call_next(request)  # type: ignore[no-any-return]
 
         # Try to extract to_number from body (non-destructive read)
         to_number: str | None = None
@@ -223,7 +223,7 @@ def create_app() -> FastAPI:
                 headers={"Retry-After": "60"},
             )
 
-        return await call_next(request)
+        return await call_next(request)  # type: ignore[no-any-return]
 
     # Request ID + timing + structured log middleware
     @app.middleware("http")

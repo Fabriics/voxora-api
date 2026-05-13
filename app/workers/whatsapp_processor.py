@@ -30,7 +30,7 @@ logger = get_logger(__name__)
 
 
 async def process_whatsapp_message(
-    ctx: dict,
+    ctx: dict[str, object],
     from_number: str,
     to_number: str,
     body: str,

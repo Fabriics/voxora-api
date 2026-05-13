@@ -99,7 +99,7 @@ class Client(TimestampMixin, Base):
     business_type: Mapped[str] = mapped_column(String(100), default="generico", nullable=False)
     opening_hours: Mapped[str | None] = mapped_column(Text, nullable=True)
     agent_instructions: Mapped[str | None] = mapped_column(Text, nullable=True)
-    context_rules: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    context_rules: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
     feature_patient_recognition: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("true")
     )
@@ -131,7 +131,9 @@ class Client(TimestampMixin, Base):
     sofia_whatsapp_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("true")
     )
-    sofia_whatsapp_active_hours: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    sofia_whatsapp_active_hours: Mapped[dict[str, object] | None] = mapped_column(  # noqa: E501
+        JSONB, nullable=True
+    )
     sofia_whatsapp_off_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     sofia_whatsapp_snooze_until: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

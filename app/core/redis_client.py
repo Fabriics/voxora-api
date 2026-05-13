@@ -24,7 +24,7 @@ _redis: aioredis.Redis | None = None
 async def init_redis() -> None:
     """Initialize Redis connection pool. Called once at startup."""
     global _redis
-    _redis = aioredis.from_url(
+    _redis = aioredis.from_url(  # type: ignore[no-untyped-call]
         settings.redis_url,
         encoding="utf-8",
         decode_responses=True,
@@ -34,6 +34,7 @@ async def init_redis() -> None:
         health_check_interval=30,
     )
     # Verify connection
+    assert _redis is not None
     await _redis.ping()
     logger.info("redis_connected", url=settings.redis_url.split("@")[-1])
 
