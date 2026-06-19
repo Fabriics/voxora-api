@@ -70,3 +70,15 @@ infra/*_override.tf.json
 # ── OS ────────────────────────────────────────────────────────────────────────
 Thumbs.db
 Desktop.ini
+
+# --- migration backup hardening (added 2026, FASE 2.2) ---
+.env.*
+*.pem
+*.key
+*_secret*
+*token*
+wa_secret.json
+.vscode/
+*.backup
+logs/
+.ruff_cache/

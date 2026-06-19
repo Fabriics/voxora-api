@@ -34,6 +34,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -231,6 +232,12 @@ async def whatsapp_incoming(request: Request) -> JSONResponse:
                 from_number = "+" + msg.get("from", "").lstrip("+")
                 msg_type = msg.get("type", "")
                 msg_id = msg.get("id", "")
+
+                # E.164 validation — reject malformed numbers before any processing.
+                # Format: + followed by 1-15 digits (ITU-T E.164), first digit non-zero.
+                if not re.match(r"^\+[1-9]\d{6,14}$", from_number):
+                    logger.warning("wa_invalid_phone_format", from_number_masked=from_number[:4] + "***")
+                    continue
 
                 # Solo messaggi testo
                 if msg_type != "text":

@@ -48,6 +48,14 @@ async def outbound_dispatch(ctx: dict) -> None:
     await run_outbound_dispatch()
 
 
+async def outbound_dlq_monitor(ctx: dict) -> None:
+    """L-DLQ — daily DLQ health report + archive of failed messages >30d."""
+    from app.workers.outbound import run_outbound_dlq_archive, run_outbound_dlq_report
+
+    await run_outbound_dlq_report()
+    await run_outbound_dlq_archive(retention_days=30)
+
+
 async def waitlist_check(ctx: dict, tenant_id: str, service_id: str, freed_slot_start: str) -> None:
     """K1 — check waitlist after a cancellation and offer slot to first patient."""
     from app.workers.waitlist import run_waitlist_check_after_cancellation
@@ -183,6 +191,7 @@ class WorkerSettings:
     # All job functions the worker can execute
     functions = [
         outbound_dispatch,
+        outbound_dlq_monitor,
         waitlist_check,
         waitlist_expiry,
         send_owner_approval_request,
@@ -205,6 +214,7 @@ class WorkerSettings:
         cron(feedback_dispatch, minute={0, 10, 20, 30, 40, 50}),
         cron(cleanup_idempotency, hour=3, minute=0),  # 03:00 UTC daily
         cron(data_retention, hour=3, minute=30),  # 03:30 UTC daily — GDPR G2
+        cron(outbound_dlq_monitor, hour=4, minute=0),  # 04:00 UTC daily — DLQ alert + archive
         cron(waitlist_expiry, minute={0, 15, 30, 45}),
         cron(
             outbound_dispatch,

@@ -151,7 +151,19 @@ async def handle_tool_call(
     start_ts = time.perf_counter()
 
     # 1. Resolve tenant from to_number
-    # Web test calls from Retell dashboard don't have to_number — use TEST_TO_NUMBER from .env
+    # Web test calls from Retell dashboard don't have to_number — use TEST_TO_NUMBER from .env.
+    # Production guard: TEST_TO_NUMBER must NEVER be used as a fallback in production
+    # (it would route web-test traffic to a real tenant).
+    if not req.call.to_number and settings.is_production:
+        logger.error(
+            "retell_missing_to_number_in_production",
+            tool=req.name,
+            call_id=getattr(req.call, "call_id", None),
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Voice call missing to_number; TEST_TO_NUMBER fallback is disabled in production.",
+        )
     to_number = req.call.to_number or settings.test_to_number
     if not to_number:
         logger.warning(
@@ -163,6 +175,31 @@ async def handle_tool_call(
             result=(
                 "Configurazione mancante: numero di telefono non disponibile. "
                 "Impostare TEST_TO_NUMBER nel file .env per i test via web."
+            )
+        )
+
+    # Per-call circuit breaker: cap total tool invocations for a single Retell
+    # call_id at 20 within a 10-minute window. A runaway agent looping on tool
+    # calls would otherwise drain LLM budget and pin DB connections.
+    call_id = getattr(req.call, "call_id", None) or "unknown"
+    from app.core.redis_client import rate_limit_check as _rl
+
+    allowed, count = await _rl(
+        key=f"retell:call:{call_id}",
+        max_requests=20,
+        window_seconds=600,
+    )
+    if not allowed:
+        logger.error(
+            "retell_call_tool_limit_exceeded",
+            call_id=call_id,
+            tool=req.name,
+            count=count,
+        )
+        return RetellToolResponse(
+            result=(
+                "Mi dispiace, troppe richieste in questa chiamata. "
+                "La prego di richiamare tra qualche minuto."
             )
         )
     try:

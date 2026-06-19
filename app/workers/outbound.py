@@ -211,3 +211,79 @@ async def _send_one(
                 attempt=next_attempt,
                 retry_at=str(retry_at),
             )
+
+
+async def run_outbound_dlq_report() -> dict[str, int]:
+    """
+    Dead Letter Queue health report for outbound messages.
+
+    Reports:
+    - failed_recent: messages in 'failed' state in the last 7 days (actionable)
+    - failed_stale: failed messages older than 7 days (candidates for archival)
+    - stuck_queued: messages still 'queued' with attempts >= MAX_ATTEMPTS
+      (should not happen — indicates worker bug)
+
+    Logs ERROR if any DLQ category is non-empty so Sentry picks it up.
+    Returns the counts dict for testing / external monitoring.
+    """
+    now = datetime.now(UTC)
+    cutoff_recent = now - timedelta(days=7)
+
+    counts = {"failed_recent": 0, "failed_stale": 0, "stuck_queued": 0}
+
+    async with get_session() as session:
+        r = await session.execute(
+            text("""
+                SELECT
+                    COUNT(*) FILTER (
+                        WHERE status = 'failed'
+                          AND COALESCE(sent_at_utc, send_after_utc) >= :cutoff
+                    ) AS failed_recent,
+                    COUNT(*) FILTER (
+                        WHERE status = 'failed'
+                          AND COALESCE(sent_at_utc, send_after_utc) < :cutoff
+                    ) AS failed_stale,
+                    COUNT(*) FILTER (
+                        WHERE status = 'queued' AND attempts >= :max_attempts
+                    ) AS stuck_queued
+                FROM outbound_messages
+            """),
+            {"cutoff": cutoff_recent, "max_attempts": MAX_ATTEMPTS},
+        )
+        row = r.first()
+        if row:
+            counts["failed_recent"] = int(row[0] or 0)
+            counts["failed_stale"] = int(row[1] or 0)
+            counts["stuck_queued"] = int(row[2] or 0)
+
+    if counts["failed_recent"] > 0 or counts["stuck_queued"] > 0:
+        logger.error("outbound_dlq_alert", **counts)
+    else:
+        logger.info("outbound_dlq_ok", **counts)
+
+    return counts
+
+
+async def run_outbound_dlq_archive(retention_days: int = 30) -> int:
+    """
+    Archive (delete) failed outbound messages older than ``retention_days``.
+
+    Default retention is 30 days — long enough for manual investigation,
+    short enough to keep the table bounded. Returns the deleted row count.
+    """
+    cutoff = datetime.now(UTC) - timedelta(days=retention_days)
+
+    async with get_session() as session:
+        r = await session.execute(
+            text("""
+                DELETE FROM outbound_messages
+                WHERE status = 'failed'
+                  AND COALESCE(sent_at_utc, send_after_utc) < :cutoff
+            """),
+            {"cutoff": cutoff},
+        )
+        deleted = r.rowcount or 0
+
+    if deleted:
+        logger.info("outbound_dlq_archived", deleted=deleted, retention_days=retention_days)
+    return deleted

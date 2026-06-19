@@ -264,6 +264,16 @@ class OnboardingRequest(BaseModel):
     voiceflow_key_ref: str = ""
     voiceflow_project_id: str = ""
     greeting_template: str = ""
+    # Calendar integration provider (OAuth happens post-activation)
+    calendar_provider: Literal["none", "google", "microsoft"] = "none"
+    # Rich intake fields — propagated 1:1 from the public intake form so the
+    # admin wizard → /onboarding path has full parity with the intake → approve path.
+    notes: str = ""
+    contact_name: str = ""
+    google_review_url: str = ""
+    feature_feedback: bool = False
+    feature_patient_recognition: bool = True
+    context_rules: dict | None = None
     # Services
     services: list[ServiceInput]
     # cal_api_key removed (F1 2026-05-04) — Cal.com decommissioned.
@@ -359,6 +369,13 @@ async def onboard_tenant(
             "voiceflow_key_ref",
             "voiceflow_project_id",
             "greeting_template",
+            # Rich intake-parity fields
+            "feature_feedback",
+            "feature_patient_recognition",
+            "google_review_url",
+            "context_rules",
+            "notes",
+            "contact_name",
         ]
         for field in optional_fields:
             val = getattr(req, field, None)
@@ -385,6 +402,39 @@ async def onboard_tenant(
 
     # 3. Invalidate tenant cache
     invalidate_tenant_cache(req.to_number)
+
+    # 4. Create CalendarIntegration pending row if a provider was selected.
+    #    OAuth authorization is completed later from the calendars panel.
+    if req.calendar_provider in ("google", "microsoft"):
+        try:
+            from sqlalchemy import select as sa_select
+
+            from app.models.scheduler import CalendarIntegration
+
+            async with db_session() as session:
+                exists = (
+                    await session.execute(
+                        sa_select(CalendarIntegration).where(
+                            CalendarIntegration.tenant_id == client.id,
+                            CalendarIntegration.provider == req.calendar_provider,
+                        )
+                    )
+                ).scalar_one_or_none()
+                if not exists:
+                    session.add(
+                        CalendarIntegration(
+                            tenant_id=client.id,
+                            provider=req.calendar_provider,
+                            is_active=False,  # pending OAuth
+                        )
+                    )
+            logger.info(
+                "onboarding_calendar_integration_created",
+                tenant_id=str(client.id),
+                provider=req.calendar_provider,
+            )
+        except Exception as exc:
+            logger.warning("onboarding_calendar_integration_failed", error=str(exc))
 
     logger.info(
         "onboarding_completed",
@@ -843,6 +893,9 @@ class IntakeRequest(BaseModel):
     calendar_provider: Literal["none", "google", "microsoft"] = "none"
     # Channel selection — typed model enforces valid values at the boundary
     channels: ChannelsInput | None = None
+    # Services configured by the client during intake (name + duration).
+    # If empty, the approve step falls back to a single "Servizio base".
+    services: list[ServiceInput] | None = None
 
 
 class IntakeResponse(BaseModel):
@@ -969,6 +1022,36 @@ async def approve_intake_create_tenant(
     slug = re.sub(r"[^a-z0-9]+", "-", raw_slug).strip("-")[:50] or f"cliente-{intake_id[:8]}"
 
     # 3) costruisci OnboardingRequest minimale
+    # Servizi: usa quelli del wizard se presenti, altrimenti fallback "Servizio base"
+    raw_services = data.get("services") or []
+    if raw_services:
+        services_for_onboarding = []
+        for s in raw_services:
+            try:
+                name = (s.get("name") or "").strip()
+                if not name:
+                    continue
+                slug = (s.get("slug") or "").strip()
+                if not slug:
+                    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:50] or "servizio"
+                services_for_onboarding.append(
+                    ServiceInput(
+                        name=name,
+                        slug=slug,
+                        duration_min=int(s.get("duration_min") or 30),
+                    )
+                )
+            except (AttributeError, ValueError, TypeError):
+                continue
+        if not services_for_onboarding:
+            services_for_onboarding = [
+                ServiceInput(name="Servizio base", slug="servizio-base", duration_min=30)
+            ]
+    else:
+        services_for_onboarding = [
+            ServiceInput(name="Servizio base", slug="servizio-base", duration_min=30)
+        ]
+
     onboarding_payload = OnboardingRequest(
         name=data.get("business_name", "").strip(),
         slug=slug,
@@ -981,13 +1064,8 @@ async def approve_intake_create_tenant(
         feature_reminders=bool(data.get("feature_reminders", True)),
         feature_waitlist=bool(data.get("feature_waitlist", True)),
         feature_owner_approval=False,
-        services=[
-            ServiceInput(
-                name="Servizio base",
-                slug="servizio-base",
-                duration_min=30,
-            )
-        ],
+        calendar_provider=data.get("calendar_provider", "none") or "none",
+        services=services_for_onboarding,
     )
 
     # 4) crea tenant usando la funzione esistente
